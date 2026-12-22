@@ -1,0 +1,31 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions: {}
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30 # a stuck step fails fast instead of running for GitHub's 6 h default
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # gitleaks scans full history
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: echo "$HOME/.local/bin" >> "$GITHUB_PATH" # release tools + pipx
+      - run: make tools
+      - run: make check
+      - run: make lint # gofumpt, vet, staticcheck, golangci-lint
+      - run: make test
+      - run: make sec # govulncheck, gosec, osv-scanner, semgrep, trivy, gitleaks
+      - run: make build
