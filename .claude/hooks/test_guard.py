@@ -1,0 +1,18 @@
+#!/usr/bin/env python3
+"""Run: python3 .claude/hooks/test_guard.py"""
+from guard import problem
+
+BLOCK = ["git add .", "git commit -m 'x'", "git push", "git -C . push origin main", "git -c user.name=x commit -m y",
+         "git --git-dir .git tag v1", "/usr/bin/git commit", "cd x && git add a.go", "make check; git stash",
+         "true | git apply", "bash -c 'git commit -m x'", "sh -c \"cd . && git push\"", "eval 'git push'",
+         "echo $(git commit -m x)", "echo \"$(git push)\"", "echo `git reset --hard`", "GIT_DIR=.git git commit",
+         "env A=1 git push", "timeout 5 git push", "sudo git push", "find . | xargs git add", "git -c alias.x=commit x",
+         "git checkout -- a.go", "git restore a.go", "git branch new", "git diff --output=x", "echo hi\ngit commit -m x",
+         "git \\\ncommit", "(git push)", "gh pr create", "gh api repos/x/y -X POST", "gh release create v1", "git commit -m 'unclosed",
+         "if true; then git push; fi", "git"" ""push"]
+ALLOW = ["git status", "git -C . diff", "git log --oneline -5", "git show HEAD:a.go", "git --no-pager diff --stat",
+         "make check", "go test ./...", "grep -rn 'git commit' docs", "grep git AGENTS.md", "cat .gitignore",
+         "gh pr view 3", "gh pr checks", "ls && git status", "rg 'git push' AGENTS.md", "git diff | head", "echo done"]
+bad = [f"should block: {c!r}" for c in BLOCK if not problem(c)] + [f"should allow: {c!r} ({problem(c)})" for c in ALLOW if problem(c)]
+print("\n".join(bad) or f"ok: {len(BLOCK)} blocked, {len(ALLOW)} allowed")
+raise SystemExit(bool(bad))
