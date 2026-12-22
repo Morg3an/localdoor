@@ -7,7 +7,7 @@
 /proc/net/tcp{,6} ─► listen.All() ─► []Listener
                                         │  up to 8 at once
                                         ▼
-                                   probe.Run() ─► []Result        (all network traffic is here)
+                                   probe.Run() ─► []Report        (all network traffic is here)
                                         ▼
                                    report.Verdict() ─► text or JSON  (pure functions)
 ```
@@ -15,8 +15,8 @@
 ## 2. Layout
 ```
 cmd/localdoor/          flags, exit codes, wiring
-internal/listen/        /proc parsing, process names, address classification
-internal/probe/         client.go (the only code that dials), baseline, host, http-origin, ws
+internal/listen/        /proc parsing, process names
+internal/probe/         client.go (the only code that dials), baseline, exposure, host, http-origin, ws
 internal/probe/testsrv/ deliberately weak and strict servers, imported by tests only
 internal/report/        verdict rules, text and JSON output, control-character cleaning
 docs/                   these documents
@@ -44,12 +44,12 @@ Checks are plain functions called in order. No `Check` interface and no registry
 
 ## 4. The client (`internal/probe/client.go`)
 The one place that opens connections, so the one place to audit.
-- Takes a `listen.Listener`, never a string address. That makes hard rule 1 hard to break by accident.
+- Takes a `netip.AddrPort` built from a `listen.Listener`, never a string address. That makes hard rule 1 hard to break by accident.
 - Separate `Host` header and dial address: set `Request.Host`, dial the listener.
-- `CheckRedirect` returns `http.ErrUseLastResponse`. `Proxy` is nil, so `HTTP_PROXY` is ignored. Keep-alives are off. No cookie jar.
+- Writes one request to one connection and reads one reply, without `http.Client`. So there are no redirects, proxies, cookies, retries or keep-alives to switch off.
 - `InsecureSkipVerify: true` with a comment and a `gosec` waiver: we dial our own machine and send nothing secret, and self-signed certificates are normal here.
 - WebSocket: a `GET` with the upgrade headers. On 101, check `Sec-WebSocket-Accept`, then close.
-- Limits from `spec.md` §7. `MaxResponseHeaderBytes` caps headers; a limited reader caps the body.
+- Limits from `spec.md` §7. A limited reader caps the whole reply. No check needs the body, so it is never read.
 
 ## 5. Tests
 - `listen`: parse saved `/proc/net/tcp` text (IPv4, IPv6, IPv4-mapped, `::`). No live `/proc` in unit tests, plus one smoke test that finds a listener the test opened itself.

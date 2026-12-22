@@ -28,19 +28,23 @@ localdoor [flags] [port ...]
 - Read `/proc/net/tcp` and `/proc/net/tcp6`, state `0A`.
 - Merge duplicates: the same port on `0.0.0.0` and `::` is one listener if one process holds both, or if both owners are unknown. Otherwise list both.
 - Process name and PID through `/proc/<pid>/fd`, best effort. "unknown" when not permitted.
-- Dial `127.0.0.1` for `0.0.0.0`, `::1` (then `127.0.0.1`) for `::`, otherwise the bound address.
+- Dial `127.0.0.1` for `0.0.0.0`, `::1` for `::`, otherwise the bound address. If `::1` can't be reached, try `127.0.0.1`, unless `0.0.0.0` is listed separately on that port: that is another program.
+- Don't dial `127.0.0.1` or `::1` for a wildcard listener if that address is listed separately on that port: the other listener answers there. With no address left, it is `not-checked` (`another listener answers on the loopback address of this port`).
 - Localdoor opens no listener itself.
 
 **Skipped ports** (exposure is still reported, no bytes are sent): 22 SSH, 25 SMTP, 53 DNS, 445 SMB, 3306 MySQL, 5432 PostgreSQL, 6379 Redis, 9100 raw printing, 11211 memcached, 27017 MongoDB.
 
 ## 4. Checks
-`P` is the listener's own `host:port`. `E` is `localdoor-probe.invalid` (`.invalid` never resolves). Every request carries `User-Agent: localdoor/<version>`.
+`P` is the `host:port` we dial, so `127.0.0.1:port` for a listener on `0.0.0.0`. `E` is `localdoor-probe.invalid` (`.invalid` never resolves). Every request carries `User-Agent: localdoor/<version>`.
 
 ### 4.0 Baseline
-`GET /` with `Host: P`. Try `http` first; on a parse error or status 400, try `https` without verifying the certificate.
-- No HTTP reply → `not-checked` (`not HTTP` or `timeout`), and nothing more is sent.
-- If `http` answered 400 and `https` gives no HTTP reply, keep `http` and the 400.
+`GET /` with `Host: P`. Try `http` first; on a parse error, a closed connection, status 400 or a redirect to any `https` address, try `https` on the address already dialled, without verifying the certificate. Not after a timeout. Never dial the address in a redirect.
+- No HTTP reply → `not-checked` (`not HTTP`, `timeout` or `could not connect`), and nothing more is sent.
+- Keep the `http` reply only if the first bytes the port sends back to the `https` attempt aren't TLS.
+- Any other failure on `https` is no HTTP reply: a client certificate is needed, our side rejects the certificate, a timeout or a closed connection. The `http` reply may then come from the TLS layer and say nothing about the service.
 - Otherwise remember the status as `base`.
+
+*Known blind spot:* an `https` service that answers plain `http` with anything else, such as a page, a 403 or a 426, is tested on `http` only.
 
 **A pass needs an HTTP reply.** In every check below, a request that times out, is closed or gets something that isn't HTTP can never lead to `pass`. It is `unclear` unless another request already shows a gap.
 
@@ -53,11 +57,12 @@ No request. Uses the bound address.
 | anything else | gap: "reachable from your network unless a firewall blocks it" |
 
 ### 4.2 `host`
-`GET /` with `Host: E`.
+`GET /` with `Host: E`. First match wins.
 
 | Reply | Result |
 |---|---|
-| `base` is 401, 403, 426 or 5xx | unclear |
+| `base` is 400, 401, 403, 408, 421, 426, 429 or 5xx | unclear, and this request isn't sent. With 400 or 421 the service may accept only the name `localhost` |
+| 408 or 429 | unclear: too busy to judge the name |
 | same status as `base` | gap: the name wasn't checked, so DNS rebinding would work |
 | 4xx different from `base` | pass |
 | timeout, connection closed or anything else | unclear |
@@ -65,17 +70,19 @@ No request. Uses the bound address.
 *Known false positive:* a server that returns the same 404 to everyone. Its fix is still worth having.
 
 ### 4.3 `http-origin`
-`GET /` with `Origin: https://E`, then `OPTIONS /` with the same `Origin`, `Access-Control-Request-Method: POST` and `Access-Control-Request-Headers: content-type`.
+`GET /` with `Origin: https://E`, then `OPTIONS /` with the same `Origin`, `Access-Control-Request-Method: POST` and `Access-Control-Request-Headers: content-type`. First match wins.
 
 | `Access-Control-Allow-Origin` on either reply | Result |
 |---|---|
 | `https://E` | gap: any site can read replies. Say so if `Access-Control-Allow-Credentials: true` is also set |
+| `null` | gap, worded like `https://E`: any site can get the origin `null` with a sandboxed frame |
 | `*` | gap: any site can read replies that need no login |
-| missing or anything else, and both requests got a reply | pass: "other sites can't read replies". **Never** write "requests are blocked" |
 | no gap, and a request got no reply | unclear |
+| no gap, and a reply was 408, 429 or 5xx other than 501 | unclear: too busy or broken to judge. 501 only means the service doesn't know `OPTIONS` |
+| missing or anything else, and both requests got a reply | pass: "other sites can't read replies". **Never** write "requests are blocked" |
 
-Judge the header whatever the status code is, 401 included.
-*Known blind spots:* only `/` is tested, and a cross-site `POST` may still be processed (D6).
+A gap counts whatever the status code is, 401 included. If it is sent more than once, join the values with a comma, as browsers do: `*, *` allows nobody.
+*Known blind spots:* only `/` is tested, a service that sends `null` only when the request's `Origin` is `null` is missed, and a cross-site `POST` may still be processed (D6).
 
 ### 4.4 `ws-origin` and `ws-rebind`
 Paths, in order: `/`, `/ws`, `/websocket`, `/api/ws`, `/api/runtime/ws`. Success means status 101 with a correct `Sec-WebSocket-Accept`. Close the connection at once.
