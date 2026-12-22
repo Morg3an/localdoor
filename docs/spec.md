@@ -39,7 +39,10 @@ localdoor [flags] [port ...]
 ### 4.0 Baseline
 `GET /` with `Host: P`. Try `http` first; on a parse error or status 400, try `https` without verifying the certificate.
 - No HTTP reply → `not-checked` (`not HTTP` or `timeout`), and nothing more is sent.
+- If `http` answered 400 and `https` gives no HTTP reply, keep `http` and the 400.
 - Otherwise remember the status as `base`.
+
+**A pass needs an HTTP reply.** In every check below, a request that times out, is closed or gets something that isn't HTTP can never lead to `pass`. It is `unclear` unless another request already shows a gap.
 
 ### 4.1 `exposure`
 No request. Uses the bound address.
@@ -56,8 +59,8 @@ No request. Uses the bound address.
 |---|---|
 | `base` is 401, 403, 426 or 5xx | unclear |
 | same status as `base` | gap: the name wasn't checked, so DNS rebinding would work |
-| 4xx different from `base`, or connection closed | pass |
-| timeout or anything else | unclear |
+| 4xx different from `base` | pass |
+| timeout, connection closed or anything else | unclear |
 
 *Known false positive:* a server that returns the same 404 to everyone. Its fix is still worth having.
 
@@ -68,7 +71,8 @@ No request. Uses the bound address.
 |---|---|
 | `https://E` | gap: any site can read replies. Say so if `Access-Control-Allow-Credentials: true` is also set |
 | `*` | gap: any site can read replies that need no login |
-| missing or anything else | pass: "other sites can't read replies". **Never** write "requests are blocked" |
+| missing or anything else, and both requests got a reply | pass: "other sites can't read replies". **Never** write "requests are blocked" |
+| no gap, and a request got no reply | unclear |
 
 Judge the header whatever the status code is, 401 included.
 *Known blind spots:* only `/` is tested, and a cross-site `POST` may still be processed (D6).
@@ -83,16 +87,18 @@ Paths, in order: `/`, `/ws`, `/websocket`, `/api/ws`, `/api/runtime/ws`. Success
 | control A | `P` | `<scheme>://P` |
 | control B | `P` | none |
 
-Send foreign and rebind first. Send the controls only if either was refused.
+Send foreign and rebind first. Send the controls only if either didn't succeed. "Refused" means an HTTP reply with a status other than 101.
 
 | Outcome on a path | `ws-origin` | `ws-rebind` |
 |---|---|---|
 | foreign succeeds | gap | judged by its own row |
 | rebind succeeds | judged by its own row | gap |
 | refused, and a control succeeds | pass | pass |
-| nothing succeeds | no WebSocket here, try the next path | same |
+| neither succeeds nor refused, and a control succeeds | unclear | unclear |
+| nothing succeeds, and a control got no HTTP reply | unclear, try the next path | same |
+| nothing succeeds, and both controls got a reply | no WebSocket here, try the next path | same |
 
-A gap on any path is a gap. No WebSocket on any path → `none-found`, shown as "no WebSocket found on 5 common paths".
+A gap on any path is a gap; otherwise unclear on any path is unclear. No WebSocket on any path → `none-found`, shown as "no WebSocket found on 5 common paths".
 *Known blind spots:* other paths, and servers that need a subprotocol or token (Vite's dev server is one).
 
 ### 4.5 Notes (never change the verdict)
@@ -107,7 +113,7 @@ First match wins.
 | `open-to-network` | `exposure` is a gap | Open to your network |
 | `not-checked` | no HTTP reply, or a skipped port | Not checked, with the reason |
 | `browser-prompt-only` | any of `host`, `http-origin`, `ws-origin`, `ws-rebind` is a gap | Only the browser's prompt protects this |
-| `no-gap-found` | everything else | No gap found, plus anything unclear |
+| `no-gap-found` | everything else | No gap found, and every unclear check is listed with its reason (D15) |
 
 An `open-to-network` listener is still probed, and its other gaps are listed too.
 
@@ -172,6 +178,7 @@ Each row is a test. All must pass before v0.1.0.
 | `Host` and `Origin` allowlists | `no-gap-found` | all pass |
 | HTTPS, self-signed, `Host` allowlist (like soloist-hub) | `no-gap-found` | `scheme` is `https` |
 | login on every path | `no-gap-found` | `host` unclear, login note |
+| answers the baseline, then hangs on a foreign `Host` or `Origin` | `no-gap-found` | `host` and `http-origin` unclear, never pass |
 | silent port | `not-checked` | reason `timeout`, one connection only |
 | speaks first, not HTTP | `not-checked` | reason `not HTTP` |
 | bound to `0.0.0.0` (test the classifier; don't open a real one) | `open-to-network` | `exposure` gap |

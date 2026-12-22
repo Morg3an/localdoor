@@ -22,6 +22,7 @@ Morgan accepted D1 to D14 on 2026-12-22. New decisions start as *proposed*.
 | D12 | Agents never commit, push or tag | Morgan's standing rule | none | accepted |
 | D13 | No separate dependency document | There are no runtime dependencies. Dev tools are pinned in `tools/versions.env`, copied from soloist-hub | A copy of soloist-hub's file | accepted |
 | D14 | No plugin of our own yet | One repo uses this setup. Package it when a second one needs it | A `localdoor` Claude Code plugin | accepted |
+| D15 | A listener with an unclear check can still be `no-gap-found`, but the report must list the unclear check | `spec.md` §8 already expects this for a login on every path. An unclear check is never shown as a pass | A separate "partly checked" verdict | proposed |
 
 ## Template
 `| Dn | Decision | Why, with evidence | What we rejected | proposed |`
