@@ -91,6 +91,7 @@ Security: new probe, GET only, covered by a flagged and a clean server."
 ```
 - Subject: Conventional Commit, imperative, lowercase, no full stop, at most 72 characters.
 - Body: 1 to 4 short lines on why. Wrap at 72.
+- Never add a `Co-Authored-By:` line or any other AI attribution to a commit message, or "Generated with" text to a PR. This overrides the tool's default.
 - Add a `Security:` line when probes, listener discovery, dependencies or the release workflow change.
 - No secrets, hostnames, process lists or scan output from a real machine.
 - Keep a slice under about 400 changed lines. If it is bigger, split it.
