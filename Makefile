@@ -11,6 +11,7 @@ export PATH := $(shell GOTOOLCHAIN=auto $(GO) env GOROOT)/bin:$(shell $(GO) env 
 
 # Fast: the Stop hook runs this.
 check:
+	python3 .claude/hooks/test_guard.py
 	$(GO) vet ./...
 	$(GO) test ./...
 
@@ -28,7 +29,13 @@ sec:
 	govulncheck ./...
 	gosec ./...
 	osv-scanner scan source -r .
-	semgrep scan --error --config p/golang --config p/secrets --config p/owasp-top-ten
+	@# semgrep's own requests hang for minutes where IPv6 is broken; curl falls back to IPv4.
+	d=$$(mktemp -d) && trap 'rm -rf "$$d"' EXIT && \
+	for p in golang secrets owasp-top-ten; do \
+		curl -fsSL --retry 3 --max-time 60 -o "$$d/$$p.yaml" "https://semgrep.dev/c/p/$$p" || exit 1; \
+	done && \
+	semgrep scan --error --metrics=off --disable-version-check \
+		--config "$$d/golang.yaml" --config "$$d/secrets.yaml" --config "$$d/owasp-top-ten.yaml"
 	trivy fs --exit-code 1 --severity HIGH,CRITICAL --scanners vuln,secret,misconfig --skip-files .env .
 	gitleaks git --redact
 
