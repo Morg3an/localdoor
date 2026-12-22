@@ -26,7 +26,7 @@ localdoor [flags] [port ...]
 
 ## 3. Finding listeners
 - Read `/proc/net/tcp` and `/proc/net/tcp6`, state `0A`.
-- Merge duplicates: the same port on `0.0.0.0` and `::` is one listener.
+- Merge duplicates: the same port on `0.0.0.0` and `::` is one listener if one process holds both, or if both owners are unknown. Otherwise list both.
 - Process name and PID through `/proc/<pid>/fd`, best effort. "unknown" when not permitted.
 - Dial `127.0.0.1` for `0.0.0.0`, `::1` (then `127.0.0.1`) for `::`, otherwise the bound address.
 - Localdoor opens no listener itself.
