@@ -41,6 +41,7 @@ func TestHTTPChecks(t *testing.T) {
 			w.WriteHeader(code)
 		}
 	}
+	onlyLocalhost := func(name string) bool { return name == "localhost" }
 	nullWithCredentials := func(w http.ResponseWriter, r *http.Request) {
 		testsrv.AllowOrigin("null")(w, r)
 		w.Header().Set("Access-Control-Allow-Credentials", "true")
@@ -54,6 +55,7 @@ func TestHTTPChecks(t *testing.T) {
 		mention string // part of a detail or note
 	}{
 		{"answers everything with CORS *", serve(testsrv.Weak), "http", Gap, Gap, "need no login"},
+		{"accepts any name, but only with a port", serve(testsrv.NeedsPort), "http", Gap, Pass, ""},
 		{"echoes Origin with credentials", serve(testsrv.EchoOrigin), "http", Gap, Gap, "credentials"},
 		{"CORS on the preflight only", serve(testsrv.FromOtherSite(status(200), testsrv.Weak)), "http", Gap, Gap, "need no login"},
 		{"CORS on the GET only", serve(testsrv.FromOtherSite(testsrv.Weak, status(200))), "http", Gap, Gap, "need no login"},
@@ -64,6 +66,7 @@ func TestHTTPChecks(t *testing.T) {
 		{"CORS on a 503", serve(weakWith(503)), "http", Unclear, Gap, "need no login"},
 		{"echoes Origin on the GET, * on OPTIONS", serve(testsrv.FromOtherSite(testsrv.AllowOrigin(foreignOrigin), testsrv.Weak)), "http", Gap, Gap, "Detail:any site can read replies Fix:"},
 		{"* on the GET, echo with credentials on OPTIONS", serve(testsrv.FromOtherSite(testsrv.Weak, testsrv.EchoOrigin)), "http", Gap, Gap, "with the user's credentials"},
+		{"echo with credentials on the GET, without on OPTIONS", serve(testsrv.FromOtherSite(testsrv.EchoOrigin, testsrv.AllowOrigin(foreignOrigin))), "http", Gap, Gap, "with the user's credentials"},
 		{"allows the origin null with credentials", serve(nullWithCredentials), "http", Gap, Gap, "with the user's credentials"},
 		{"no reply to OPTIONS only", serve(testsrv.FromOtherSite(status(200), testsrv.HangUp)), "http", Gap, Unclear, ""},
 		{"no reply to the GET from another site only", serve(testsrv.FromOtherSite(testsrv.HangUp, status(200))), "http", Gap, Unclear, ""},
@@ -73,21 +76,28 @@ func TestHTTPChecks(t *testing.T) {
 		{"does not know OPTIONS", serve(testsrv.FromOtherSite(status(200), status(501))), "http", Gap, Pass, ""},
 		{"429 at first, then the same 404 for everyone", serve(testsrv.After(1, status(429), status(404))), "http", Unclear, Pass, ""},
 		{"408 at first, then the same 404 for everyone", serve(testsrv.After(1, status(408), status(404))), "http", Unclear, Pass, ""},
-		{"redirects to https without the port, weak HTTPS here", serveTLSRedirect(testsrv.Weak), "https", Gap, Gap, "need no login"},
-		{"redirects to https without the port, strict HTTPS here", serveTLSRedirect(testsrv.Strict), "https", Pass, Pass, ""},
+		{"redirects to https without the port, weak HTTPS here", serveTLSRedirect("https://localhost/", testsrv.Weak), "https", Gap, Gap, "need no login"},
+		{"redirects to https without the port, strict HTTPS here", serveTLSRedirect("https://localhost/", testsrv.Strict), "https", Pass, Pass, ""},
+		{"redirects to a malformed https address, weak HTTPS here", serveTLSRedirect("https://localhost/%", testsrv.Weak), "https", Gap, Gap, ""},
+		{"redirects to HTTPS in capitals, strict HTTPS here", serveTLSRedirect("HTTPS://localhost/", testsrv.Strict), "https", Pass, Pass, ""},
+		{"HTTPS that needs the server name localhost", serveTLSNamed(onlyLocalhost, testsrv.Weak), "https", Gap, Gap, ""},
+		{"HTTPS that needs the server name localhost, Host allowlist", serveTLSNamed(onlyLocalhost, testsrv.ForeignHostGets(421)), "https", Pass, Unclear, "only to the name localhost"},
+		{"HTTPS that needs the server name localhost, 404 for other names", serveTLSNamed(onlyLocalhost, testsrv.OnlyLocalhost(404)), "https", Gap, Unclear, "only to the name localhost"},
+		{"HTTPS that refuses the server name localhost", serveTLSNamed(func(name string) bool { return name != "localhost" }, testsrv.Weak), "https", Gap, Gap, ""},
 		{"redirects to https, but this port has no TLS", serve(func(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "https://"+r.Host, http.StatusFound)
 		}), "http", Gap, Pass, ""},
 		{"Host and Origin allowlists", serve(testsrv.Strict), "http", Pass, Pass, "without a login"},
 		{"self-signed HTTPS with Host allowlist", serveTLS(testsrv.ForeignHostGets(421)), "https", Pass, Pass, ""},
 		{"HTTPS that hangs up on plain HTTP", serveTLSOnly(testsrv.ForeignHostGets(421)), "https", Pass, Pass, ""},
-		{"login on every path", serve(testsrv.Login), "http", Unclear, Pass, "asks for a login"},
+		{"login on every path", serve(status(401)), "http", Unclear, Pass, "asks for a login"},
 		{"hangs on foreign names", serve(testsrv.HangForeign), "http", Unclear, Unclear, ""},
 		{"hangs up on foreign names", serve(testsrv.CloseForeign), "http", Unclear, Unclear, ""},
 		{"WebSocket only", serve(status(426)), "http", Unclear, Pass, ""},
-		{"403 for everyone", serve(status(403)), "http", Unclear, Pass, ""},
-		{"knows only the name localhost, refuses with 400", serve(status(400)), "http", Unclear, Pass, ""},
-		{"knows only the name localhost, refuses with 421", serve(status(421)), "http", Unclear, Pass, ""},
+		{"knows only the name localhost, refuses with 400", serve(testsrv.OnlyLocalhost(400)), "http", Unclear, Unclear, "only to the name localhost"},
+		{"knows only the name localhost, refuses with 403", serve(testsrv.OnlyLocalhost(403)), "http", Unclear, Unclear, "only to the name localhost"},
+		{"knows only the name localhost, refuses with 421", serve(testsrv.OnlyLocalhost(421)), "http", Unclear, Unclear, "only to the name localhost"},
+		{"CORS on a 403", serve(weakWith(403)), "http", Unclear, Gap, "need no login"},
 		{"429 for everyone", serve(status(429)), "http", Unclear, Unclear, ""},
 		{"429 for a foreign Host", serve(testsrv.ForeignHostGets(429)), "http", Unclear, Pass, ""},
 		{"408 for a foreign Host", serve(testsrv.ForeignHostGets(408)), "http", Unclear, Pass, ""},
@@ -98,7 +108,7 @@ func TestHTTPChecks(t *testing.T) {
 		{"CORS * twice, which browsers refuse", serve(testsrv.AllowOrigin("*", "*")), "http", Gap, Pass, ""},
 		{"broken server", serve(status(500)), "http", Unclear, Unclear, ""},
 		{"same 404 for everyone", serve(status(404)), "http", Gap, Pass, ""},
-		{"400 on http, nothing on https", serveRaw(raw("HTTP/1.1 400 Bad Request\r\n\r\n")), "http", Unclear, Pass, ""},
+		{"400 on http, nothing on https", serveRaw(raw("HTTP/1.1 400 Bad Request\r\n\r\n")), "http", Unclear, Unclear, ""},
 		{"100 Continue before the reply", serveRaw(raw("HTTP/1.1 100 Continue\r\n\r\n" + page + "\r\n")), "http", Gap, Pass, ""},
 		{"endless body", serveRaw(func(c net.Conn) {
 			raw(page + "\r\n")(c)
@@ -158,8 +168,12 @@ func serveTLSOnly(h http.HandlerFunc) func(*testing.T) *testsrv.Server {
 	return func(t *testing.T) *testsrv.Server { return testsrv.HTTPSHangsUp(t, h) }
 }
 
-func serveTLSRedirect(h http.HandlerFunc) func(*testing.T) *testsrv.Server {
-	return func(t *testing.T) *testsrv.Server { return testsrv.HTTPSRedirects(t, h) }
+func serveTLSRedirect(location string, h http.HandlerFunc) func(*testing.T) *testsrv.Server {
+	return func(t *testing.T) *testsrv.Server { return testsrv.HTTPSRedirects(t, location, h) }
+}
+
+func serveTLSNamed(accept func(string) bool, h http.HandlerFunc) func(*testing.T) *testsrv.Server {
+	return func(t *testing.T) *testsrv.Server { return testsrv.HTTPSNamed(t, accept, h) }
 }
 
 func serveRaw(f func(net.Conn)) func(*testing.T) *testsrv.Server {
@@ -172,7 +186,7 @@ func TestSendsExactlyTheRequestsInTheSpec(t *testing.T) {
 	own := netip.AddrPortFrom(s.Listener.Addr, s.Listener.Port).String()
 	want := []string{
 		"GET / " + own + " ",
-		"GET / localdoor-probe.invalid ",
+		fmt.Sprintf("GET / localdoor-probe.invalid:%d ", s.Listener.Port),
 		"GET / " + own + " https://localdoor-probe.invalid",
 		"OPTIONS / " + own + " https://localdoor-probe.invalid",
 	}
@@ -194,7 +208,7 @@ func TestSkipsTheForeignNameIfTheFirstReplyCannotBeCompared(t *testing.T) {
 		s := testsrv.HTTP(t, testsrv.Status(code))
 		run(t, s.Listener)
 		for _, r := range s.Requests() {
-			if r.Host == foreignHost {
+			if strings.HasPrefix(r.Host, foreignHost) {
 				t.Errorf("%d: sent the foreign name anyway", code)
 			}
 		}
@@ -212,6 +226,12 @@ func TestNotHTTPIsNotChecked(t *testing.T) {
 			time.Sleep(50 * time.Millisecond)
 		}
 	}
+	const alert = "\x15\x03\x03\x00\x02\x02\x50" // fatal, internal error
+	// answers gives each connection the next reply, and the last one to all others.
+	answers := func(replies ...string) func(net.Conn) {
+		var n atomic.Int32
+		return func(c net.Conn) { raw(replies[min(int(n.Add(1)), len(replies))-1])(c) }
+	}
 	tests := []struct {
 		name   string
 		serve  func(net.Conn)
@@ -224,6 +244,8 @@ func TestNotHTTPIsNotChecked(t *testing.T) {
 		{"speaks first", func(c net.Conn) { _, _ = io.WriteString(c, "220 hi\r\n"); forever(c) }, "not HTTP", 2},
 		{"escape codes in a header", raw("HTTP/1.1 200 OK\r\nServer: \x1b]0;x\x07\r\n\r\n"), "not HTTP", 2},
 		{"hangs up", func(net.Conn) {}, "not HTTP", 2},
+		{"400 on http, always a TLS alert", answers("HTTP/1.1 400 Bad Request\r\n\r\n", alert), "not HTTP", 3},
+		{"400 on http, a TLS alert, then plain text", answers("HTTP/1.1 400 Bad Request\r\n\r\n", alert, "HTTP/1.1 200 OK\r\n\r\n"), "not HTTP", 3},
 		{"400 on http, a bad record during the TLS handshake", func(c net.Conn) {
 			b := make([]byte, 4096)
 			if _, _ = c.Read(b); b[0] == 0x16 { // 0x16 starts a TLS handshake

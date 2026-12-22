@@ -40,6 +40,7 @@ localdoor [flags] [port ...]
 ### 4.0 Baseline
 `GET /` with `Host: P`. Try `http` first; on a parse error, a closed connection, status 400 or a redirect to any `https` address, try `https` on the address already dialled, without verifying the certificate. Not after a timeout. Never dial the address in a redirect.
 - No HTTP reply → `not-checked` (`not HTTP`, `timeout` or `could not connect`), and nothing more is sent.
+- If the port refuses the TLS handshake with an alert, try once more with the server name `localhost`: some services only answer to a name. The first try sends none, as a browser does for an IP address.
 - Keep the `http` reply only if the first bytes the port sends back to the `https` attempt aren't TLS.
 - Any other failure on `https` is no HTTP reply: a client certificate is needed, our side rejects the certificate, a timeout or a closed connection. The `http` reply may then come from the TLS layer and say nothing about the service.
 - Otherwise remember the status as `base`.
@@ -57,11 +58,11 @@ No request. Uses the bound address.
 | anything else | gap: "reachable from your network unless a firewall blocks it" |
 
 ### 4.2 `host`
-`GET /` with `Host: E`. First match wins.
+`GET /` with `Host: E:port`, the port we dial: after rebinding, a browser sends the attacker's name with the service's own port. First match wins.
 
 | Reply | Result |
 |---|---|
-| `base` is 400, 401, 403, 408, 421, 426, 429 or 5xx | unclear, and this request isn't sent. With 400 or 421 the service may accept only the name `localhost` |
+| `base` is 400, 401, 403, 408, 421, 426, 429 or 5xx | unclear, and this request isn't sent. With 400, 403 or 421 the service may accept only the name `localhost` |
 | 408 or 429 | unclear: too busy to judge the name |
 | same status as `base` | gap: the name wasn't checked, so DNS rebinding would work |
 | 4xx different from `base` | pass |
@@ -77,6 +78,7 @@ No request. Uses the bound address.
 | `https://E` | gap: any site can read replies. Say so if `Access-Control-Allow-Credentials: true` is also set |
 | `null` | gap, worded like `https://E`: any site can get the origin `null` with a sandboxed frame |
 | `*` | gap: any site can read replies that need no login |
+| no gap, and `base` is 400, 403 or 421, or TLS needed the server name `localhost` (§4.0) | unclear: the service may answer only to the name `localhost`, and our `Host` is `P` |
 | no gap, and a request got no reply | unclear |
 | no gap, and a reply was 408, 429 or 5xx other than 501 | unclear: too busy or broken to judge. 501 only means the service doesn't know `OPTIONS` |
 | missing or anything else, and both requests got a reply | pass: "other sites can't read replies". **Never** write "requests are blocked" |
@@ -90,7 +92,7 @@ Paths, in order: `/`, `/ws`, `/websocket`, `/api/ws`, `/api/runtime/ws`. Success
 | Request | `Host` | `Origin` |
 |---|---|---|
 | foreign | `P` | `https://E` |
-| rebind | `E` | `http://E` (`https://E` if the service uses TLS) |
+| rebind | `E:port` | `http://E:port` (`https://E:port` if the service uses TLS) |
 | control A | `P` | `<scheme>://P` |
 | control B | `P` | none |
 
@@ -171,7 +173,7 @@ The last line is always printed in text mode. No colour when stdout isn't a term
 | Whole request | 2 s |
 | Bytes read per reply | 64 KiB, headers included |
 | Listeners probed at once | 8 |
-| Requests per listener | at most 25 |
+| HTTP requests per listener | at most 25. A refused connection or TLS handshake doesn't count |
 
 ## 8. Acceptance table
 Each row is a test. All must pass before v0.1.0.

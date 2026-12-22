@@ -3,6 +3,7 @@ package testsrv
 
 import (
 	"crypto/tls"
+	"errors"
 	"io"
 	"log"
 	"net"
@@ -48,9 +49,7 @@ func HTTP(t testing.TB, h http.HandlerFunc) *Server {
 
 // HTTPS serves h with a self-signed certificate. Go answers plain HTTP on it with a 400.
 func HTTPS(t testing.TB, h http.HandlerFunc) *Server {
-	s, srv := unstarted(t, h)
-	srv.StartTLS()
-	return s
+	return HTTPSWith(t, nil, h)
 }
 
 // HTTPSHangsUp is HTTPS, but closes the connection on plain HTTP without a word.
@@ -61,12 +60,22 @@ func HTTPSHangsUp(t testing.TB, h http.HandlerFunc) *Server {
 	return s
 }
 
-// HTTPSRedirects is HTTPS, but redirects plain HTTP to https without naming its port, like a service behind a port mapping.
-func HTTPSRedirects(t testing.TB, h http.HandlerFunc) *Server {
+// HTTPSRedirects is HTTPS, but redirects plain HTTP to the given location.
+func HTTPSRedirects(t testing.TB, location string, h http.HandlerFunc) *Server {
 	s, srv := unstarted(t, h)
-	srv.Listener = tlsOnly{srv.Listener, "HTTP/1.1 307 Temporary Redirect\r\nLocation: https://localhost/\r\n\r\n"}
+	srv.Listener = tlsOnly{srv.Listener, "HTTP/1.1 307 Temporary Redirect\r\nLocation: " + location + "\r\n\r\n"}
 	srv.StartTLS()
 	return s
+}
+
+// HTTPSNamed is HTTPS, but refuses the handshake unless accept likes the server name the client asks for.
+func HTTPSNamed(t testing.TB, accept func(name string) bool, h http.HandlerFunc) *Server {
+	return HTTPSWith(t, &tls.Config{MinVersion: tls.VersionTLS12, GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+		if !accept(hello.ServerName) {
+			return nil, errors.New("unknown name")
+		}
+		return nil, nil // go on with this config
+	}}, h)
 }
 
 // HTTPSWith is HTTPS with the given settings.
@@ -178,6 +187,24 @@ func ForeignHostGets(status int) http.HandlerFunc {
 	}
 }
 
+// NeedsPort accepts any name in Host, but refuses a Host without a port, which browsers never send here.
+func NeedsPort(w http.ResponseWriter, r *http.Request) {
+	if _, _, err := net.SplitHostPort(r.Host); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+	}
+}
+
+// OnlyLocalhost lets any site read replies, but answers other names than localhost with the given status.
+func OnlyLocalhost(status int) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if name, _, _ := net.SplitHostPort(r.Host); name != "localhost" {
+			w.WriteHeader(status)
+			return
+		}
+		Weak(w, r)
+	}
+}
+
 // Status answers everything with the given status.
 func Status(code int) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(code) }
@@ -218,11 +245,6 @@ func Strict(w http.ResponseWriter, r *http.Request) {
 	if foreign(r) {
 		w.WriteHeader(http.StatusForbidden)
 	}
-}
-
-// Login asks everyone for a password.
-func Login(w http.ResponseWriter, _ *http.Request) {
-	w.WriteHeader(http.StatusUnauthorized)
 }
 
 // HangForeign answers its own page and never answers a foreign Host or Origin.

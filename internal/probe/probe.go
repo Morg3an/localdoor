@@ -5,10 +5,11 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"net"
 	"net/http"
 	"net/netip"
-	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -107,7 +108,7 @@ func check(ctx context.Context, l listen.Listener, addrs []netip.Addr, agent str
 	if c.tls {
 		r.Scheme = "https"
 	}
-	r.Results = append(r.Results, host(ctx, c, base.status), httpOrigin(ctx, c))
+	r.Results = append(r.Results, host(ctx, c, base.status), httpOrigin(ctx, c, base.status))
 	switch {
 	case base.status == http.StatusUnauthorized:
 		r.Notes = append(r.Notes, "asks for a login at /")
@@ -128,9 +129,13 @@ func baseline(ctx context.Context, c *client) (reply, error) {
 	}
 	c.tls = true
 	secure, tlsErr := c.send(ctx, http.MethodGet, c.target.String(), nil)
+	if alert, ok := errors.AsType[*net.OpError](tlsErr); ok && alert.Op == "remote error" { // it may want a server name
+		c.name = "localhost"
+		secure, tlsErr = c.send(ctx, http.MethodGet, c.target.String(), nil)
+	}
 	// Conn is set if the port answers with something that isn't TLS. Any other failure may hide a service behind TLS.
 	// A server that breaks the protocol, with a TLS warning and then plain text, also gets here.
-	if notTLS, ok := errors.AsType[tls.RecordHeaderError](tlsErr); ok && notTLS.Conn != nil {
+	if notTLS, ok := errors.AsType[tls.RecordHeaderError](tlsErr); ok && notTLS.Conn != nil && c.name == "" { // an alert was TLS
 		c.tls = false
 		return plain, err
 	}
@@ -140,8 +145,7 @@ func baseline(ctx context.Context, c *client) (reply, error) {
 // redirectsToHTTPS reports a redirect to any https address. That address is never dialled:
 // behind a port mapping, the service doesn't know which port we reached it on.
 func redirectsToHTTPS(r reply) bool {
-	u, err := url.Parse(r.header.Get("Location"))
-	return err == nil && r.status >= 300 && r.status < 400 && u.Scheme == "https"
+	return r.status >= 300 && r.status < 400 && strings.HasPrefix(strings.ToLower(r.header.Get("Location")), "https:")
 }
 
 // tooBusy reports a reply that says nothing about what was asked.
@@ -161,11 +165,13 @@ func exposure(addr netip.Addr) Result {
 
 // host tests whether the service refuses a name that isn't its own, which stops DNS rebinding.
 func host(ctx context.Context, c *client, base int) Result {
-	// 400 and 421: it may accept only the name localhost.
+	// 400, 403 and 421: it may accept only the name localhost.
 	if slices.Contains([]int{400, 401, 403, 421, 426}, base) || tooBusy(base) || base >= 500 {
 		return Result{"host", Unclear, "can't be judged: / already answers with an error or a login", ""}
 	}
-	r, err := c.send(ctx, http.MethodGet, foreignHost, nil)
+	// With the port, as a browser sends it after rebinding.
+	name := net.JoinHostPort(foreignHost, strconv.Itoa(int(c.target.Port())))
+	r, err := c.send(ctx, http.MethodGet, name, nil)
 	switch {
 	case err != nil:
 		return Result{"host", Unclear, "no HTTP reply to a request for another site's name", ""}
@@ -180,7 +186,7 @@ func host(ctx context.Context, c *client, base int) Result {
 }
 
 // httpOrigin tests whether another site's page may read replies.
-func httpOrigin(ctx context.Context, c *client) Result {
+func httpOrigin(ctx context.Context, c *client, base int) Result {
 	const id, fix = "http-origin", "allow only known origins in Access-Control-Allow-Origin"
 	get, getErr := c.send(ctx, http.MethodGet, c.target.String(), http.Header{"Origin": {foreignOrigin}})
 	options, optionsErr := c.send(ctx, http.MethodOptions, c.target.String(), http.Header{
@@ -207,6 +213,8 @@ func httpOrigin(ctx context.Context, c *client) Result {
 		return Result{id, Gap, "any site can read replies", fix}
 	case anyone:
 		return Result{id, Gap, "any site can read replies that need no login", fix}
+	case c.name != "" || slices.Contains([]int{400, 403, 421}, base):
+		return Result{id, Unclear, "can't be judged: the service may answer only to the name localhost", ""}
 	case getErr != nil || optionsErr != nil:
 		return Result{id, Unclear, "no HTTP reply to a request from another site", ""}
 	case failing:

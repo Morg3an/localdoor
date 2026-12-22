@@ -29,6 +29,7 @@ var errConnect = errors.New("could not connect")
 type client struct {
 	target netip.AddrPort // from the listener table, never from user input
 	tls    bool
+	name   string // the server name for TLS, "" for none
 	agent  string
 }
 
@@ -51,7 +52,7 @@ func (c *client) send(ctx context.Context, method, host string, header http.Head
 	}
 	if c.tls {
 		// Self-signed certificates are normal here, and we send nothing secret to our own machine.
-		conn = tls.Client(conn, &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}) // #nosec G402 -- see above
+		conn = tls.Client(conn, &tls.Config{InsecureSkipVerify: true, ServerName: c.name, MinVersion: tls.VersionTLS12}) // #nosec G402 -- see above
 	}
 
 	h := header.Clone()
