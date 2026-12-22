@@ -3,10 +3,12 @@ package main
 import (
 	"bytes"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Morg3an/localdoor/internal/listen"
+	"github.com/Morg3an/localdoor/internal/probe"
 )
 
 func TestRunExitCodesAndStreams(t *testing.T) {
@@ -52,37 +54,58 @@ func TestVersionWithoutReleaseTagIsNotEmpty(t *testing.T) {
 	}
 }
 
-func TestListPrintsListeners(t *testing.T) {
-	listeners := []listen.Listener{
-		{Addr: netip.MustParseAddr("::"), Port: 3000, Process: "a\x1b[31m\nb\u202e\u009b", PID: 7},
-		{Addr: netip.MustParseAddr("127.0.0.1"), Port: 8080},
+func TestShowPrintsResultsWithoutControlCharacters(t *testing.T) {
+	const bad = "a\x1b[31m\nb\u202e\u009b"
+	reports := []probe.Report{
+		{
+			Listener: listen.Listener{Addr: netip.MustParseAddr("::"), Port: 3000, Process: bad, PID: 7},
+			Results:  []probe.Result{{ID: "http-origin", Outcome: probe.Gap, Detail: bad, Fix: bad}},
+			Notes:    []string{bad},
+		},
+		{
+			Listener: listen.Listener{Addr: netip.MustParseAddr("127.0.0.1"), Port: 8080},
+			Results:  []probe.Result{{ID: "exposure", Outcome: probe.Pass, Detail: "loopback only"}},
+			Reason:   bad,
+		},
 	}
-	const (
-		head  = "PORT  PROCESS  ADDRESS\n"
-		first = "3000  a[31mb   ::\n"
-	)
+	const want = `PORT  PROCESS      ADDRESS
+3000  a[31mb       ::
+      http-origin  gap: a[31mb
+      fix          a[31mb
+      note         a[31mb
+8080  unknown      127.0.0.1
+      exposure     pass: loopback only
+      not checked  a[31mb
+`
+	var stdout bytes.Buffer
+	if err := show(reports, &stdout); err != nil {
+		t.Fatal(err)
+	}
+	if stdout.String() != want {
+		t.Errorf("got\n%s\nwant\n%s", stdout.String(), want)
+	}
+}
+
+func TestPickKeepsOnlyTheRequestedPorts(t *testing.T) {
+	a := listen.Listener{Addr: netip.MustParseAddr("::"), Port: 3000}
+	b := listen.Listener{Addr: netip.MustParseAddr("127.0.0.1"), Port: 8080}
 	tests := []struct {
-		name       string
-		ports      []uint16
-		stdout     string // exact
-		stderrPart string
+		name   string
+		ports  []uint16
+		want   []listen.Listener
+		stderr string // exact
 	}{
-		{"all, with names cleaned", nil, head + first + "8080  unknown  127.0.0.1\n", "nothing was checked"},
-		{"only the requested port", []uint16{3000}, head + first, "nothing was checked"},
-		{"requested port without a listener", []uint16{3000, 81}, head + first, "nothing listens on port 81"},
+		{"no ports means all", nil, []listen.Listener{a, b}, ""},
+		{"only the requested port", []uint16{3000}, []listen.Listener{a}, ""},
+		{"one port without a listener", []uint16{3000, 81}, []listen.Listener{a}, "localdoor: nothing listens on port 81\n"},
+		{"no listener at all", []uint16{81}, nil, "localdoor: nothing listens on port 81\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var stdout, stderr bytes.Buffer
-			// Always 2 until the checks exist: a list without checks must not look like a clean scan.
-			if code := list(listeners, tt.ports, &stdout, &stderr); code != 2 {
-				t.Errorf("exit code %d, want 2", code)
-			}
-			if stdout.String() != tt.stdout {
-				t.Errorf("stdout %q, want %q", stdout.String(), tt.stdout)
-			}
-			if !strings.Contains(stderr.String(), tt.stderrPart) {
-				t.Errorf("stderr %q, want it to contain %q", stderr.String(), tt.stderrPart)
+			var stderr bytes.Buffer
+			got := pick([]listen.Listener{a, b}, tt.ports, &stderr)
+			if !slices.Equal(got, tt.want) || stderr.String() != tt.stderr {
+				t.Errorf("got %v and %q, want %v and %q", got, stderr.String(), tt.want, tt.stderr)
 			}
 		})
 	}
