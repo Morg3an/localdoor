@@ -3,6 +3,7 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"unicode"
 
 	"github.com/Morg3an/localdoor/internal/listen"
+	"github.com/Morg3an/localdoor/internal/probe"
 )
 
 // release is the release tag, set by the release build: -ldflags "-X main.release=v0.1.0".
@@ -59,33 +61,53 @@ func run(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, "localdoor:", err)
 		return 2
 	}
-	return list(listeners, ports, stdout, stderr)
-}
-
-// list prints the listeners on the given ports, or all of them, and returns the exit code.
-func list(listeners []listen.Listener, ports []uint16, stdout, stderr io.Writer) int {
-	w := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
-	_, _ = fmt.Fprintln(w, "PORT\tPROCESS\tADDRESS") // tabwriter keeps write errors for Flush
-	for _, l := range listeners {
-		if len(ports) == 0 || slices.Contains(ports, l.Port) {
-			_, _ = fmt.Fprintf(w, "%d\t%s\t%s\n", l.Port, cmp.Or(clean(l.Process), "unknown"), l.Addr)
-		}
-	}
-	if err := w.Flush(); err != nil {
+	listeners = pick(listeners, ports, stderr)
+	if err := show(probe.Run(context.Background(), listeners, version()), stdout); err != nil {
 		_, _ = fmt.Fprintln(stderr, "localdoor:", err)
 		return 2
+	}
+	// Exit 2, not 0: results without a verdict must not look like a clean scan.
+	_, _ = fmt.Fprintln(stderr, "localdoor: not a full check yet: the WebSocket checks and verdicts are not built")
+	return 2
+}
+
+// pick returns the listeners on the given ports, or all of them, and names ports without one.
+func pick(listeners []listen.Listener, ports []uint16, stderr io.Writer) []listen.Listener {
+	if len(ports) == 0 {
+		return listeners
 	}
 	for _, port := range ports {
 		if !slices.ContainsFunc(listeners, func(l listen.Listener) bool { return l.Port == port }) {
 			_, _ = fmt.Fprintf(stderr, "localdoor: nothing listens on port %d\n", port)
 		}
 	}
-	// Exit 2, not 0: a list without checks must not look like a clean scan.
-	_, _ = fmt.Fprintln(stderr, "localdoor: listed only, nothing was checked: the checks are not built yet")
-	return 2
+	return slices.DeleteFunc(listeners, func(l listen.Listener) bool { return !slices.Contains(ports, l.Port) })
 }
 
-// clean drops control and other invisible characters, so a process name can't drive the terminal.
+// show prints each listener with its results below it.
+func show(reports []probe.Report, stdout io.Writer) error {
+	w := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+	_, _ = fmt.Fprintln(w, "PORT\tPROCESS\tADDRESS") // tabwriter keeps write errors for Flush
+	for _, r := range reports {
+		l := r.Listener
+		_, _ = fmt.Fprintf(w, "%d\t%s\t%s\n", l.Port, cmp.Or(clean(l.Process), "unknown"), l.Addr)
+		for _, res := range r.Results {
+			_, _ = fmt.Fprintf(w, "\t%s\t%s: %s\n", res.ID, res.Outcome, clean(res.Detail))
+			if res.Fix != "" {
+				_, _ = fmt.Fprintf(w, "\tfix\t%s\n", clean(res.Fix))
+			}
+		}
+		if r.Reason != "" {
+			_, _ = fmt.Fprintf(w, "\tnot checked\t%s\n", clean(r.Reason))
+		}
+		for _, note := range r.Notes {
+			_, _ = fmt.Fprintf(w, "\tnote\t%s\n", clean(note))
+		}
+	}
+	return w.Flush()
+}
+
+// clean drops control and other invisible characters, so text from a service or process can't drive the terminal.
 func clean(s string) string {
 	return strings.Map(func(r rune) rune {
 		if !unicode.IsPrint(r) {
