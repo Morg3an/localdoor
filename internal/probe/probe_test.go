@@ -1,0 +1,421 @@
+package probe
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/tls"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/netip"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/Morg3an/localdoor/internal/listen"
+	"github.com/Morg3an/localdoor/internal/probe/testsrv"
+)
+
+func run(t *testing.T, listeners ...listen.Listener) []Report {
+	t.Helper()
+	return Run(t.Context(), listeners, "test")
+}
+
+func raw(reply string) func(net.Conn) {
+	return func(c net.Conn) {
+		_, _ = io.ReadAtLeast(c, make([]byte, 4096), 1)
+		_, _ = io.WriteString(c, reply)
+	}
+}
+
+// The HTTP rows of docs/spec.md §8, plus edge cases of §4.
+func TestHTTPChecks(t *testing.T) {
+	const page = "HTTP/1.1 200 OK\r\n"
+	status := testsrv.Status
+	weakWith := func(code int) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			testsrv.Weak(w, r)
+			w.WriteHeader(code)
+		}
+	}
+	nullWithCredentials := func(w http.ResponseWriter, r *http.Request) {
+		testsrv.AllowOrigin("null")(w, r)
+		w.Header().Set("Access-Control-Allow-Credentials", "true")
+	}
+	tests := []struct {
+		name    string
+		server  func(t *testing.T) *testsrv.Server
+		scheme  string
+		host    string // outcome
+		origin  string // outcome
+		mention string // part of a detail or note
+	}{
+		{"answers everything with CORS *", serve(testsrv.Weak), "http", Gap, Gap, "need no login"},
+		{"echoes Origin with credentials", serve(testsrv.EchoOrigin), "http", Gap, Gap, "credentials"},
+		{"CORS on the preflight only", serve(testsrv.FromOtherSite(status(200), testsrv.Weak)), "http", Gap, Gap, "need no login"},
+		{"CORS on the GET only", serve(testsrv.FromOtherSite(testsrv.Weak, status(200))), "http", Gap, Gap, "need no login"},
+		{"CORS on the GET, no reply to OPTIONS", serve(testsrv.FromOtherSite(testsrv.Weak, testsrv.HangUp)), "http", Gap, Gap, "need no login"},
+		{"CORS on OPTIONS, no reply to the GET", serve(testsrv.FromOtherSite(testsrv.HangUp, testsrv.Weak)), "http", Gap, Gap, "need no login"},
+		{"CORS on a login page", serve(weakWith(401)), "http", Unclear, Gap, "need no login"},
+		{"CORS on a 429", serve(weakWith(429)), "http", Unclear, Gap, "need no login"},
+		{"CORS on a 503", serve(weakWith(503)), "http", Unclear, Gap, "need no login"},
+		{"echoes Origin on the GET, * on OPTIONS", serve(testsrv.FromOtherSite(testsrv.AllowOrigin(foreignOrigin), testsrv.Weak)), "http", Gap, Gap, "Detail:any site can read replies Fix:"},
+		{"* on the GET, echo with credentials on OPTIONS", serve(testsrv.FromOtherSite(testsrv.Weak, testsrv.EchoOrigin)), "http", Gap, Gap, "with the user's credentials"},
+		{"allows the origin null with credentials", serve(nullWithCredentials), "http", Gap, Gap, "with the user's credentials"},
+		{"no reply to OPTIONS only", serve(testsrv.FromOtherSite(status(200), testsrv.HangUp)), "http", Gap, Unclear, ""},
+		{"no reply to the GET from another site only", serve(testsrv.FromOtherSite(testsrv.HangUp, status(200))), "http", Gap, Unclear, ""},
+		{"CORS *, then 429", serve(testsrv.After(2, testsrv.Weak, status(429))), "http", Gap, Unclear, ""},
+		{"503 to OPTIONS only", serve(testsrv.FromOtherSite(status(200), status(503))), "http", Gap, Unclear, ""},
+		{"408 to the GET from another site only", serve(testsrv.FromOtherSite(status(408), status(200))), "http", Gap, Unclear, ""},
+		{"does not know OPTIONS", serve(testsrv.FromOtherSite(status(200), status(501))), "http", Gap, Pass, ""},
+		{"429 at first, then the same 404 for everyone", serve(testsrv.After(1, status(429), status(404))), "http", Unclear, Pass, ""},
+		{"408 at first, then the same 404 for everyone", serve(testsrv.After(1, status(408), status(404))), "http", Unclear, Pass, ""},
+		{"redirects to https without the port, weak HTTPS here", serveTLSRedirect(testsrv.Weak), "https", Gap, Gap, "need no login"},
+		{"redirects to https without the port, strict HTTPS here", serveTLSRedirect(testsrv.Strict), "https", Pass, Pass, ""},
+		{"redirects to https, but this port has no TLS", serve(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "https://"+r.Host, http.StatusFound)
+		}), "http", Gap, Pass, ""},
+		{"Host and Origin allowlists", serve(testsrv.Strict), "http", Pass, Pass, "without a login"},
+		{"self-signed HTTPS with Host allowlist", serveTLS(testsrv.ForeignHostGets(421)), "https", Pass, Pass, ""},
+		{"HTTPS that hangs up on plain HTTP", serveTLSOnly(testsrv.ForeignHostGets(421)), "https", Pass, Pass, ""},
+		{"login on every path", serve(testsrv.Login), "http", Unclear, Pass, "asks for a login"},
+		{"hangs on foreign names", serve(testsrv.HangForeign), "http", Unclear, Unclear, ""},
+		{"hangs up on foreign names", serve(testsrv.CloseForeign), "http", Unclear, Unclear, ""},
+		{"WebSocket only", serve(status(426)), "http", Unclear, Pass, ""},
+		{"403 for everyone", serve(status(403)), "http", Unclear, Pass, ""},
+		{"knows only the name localhost, refuses with 400", serve(status(400)), "http", Unclear, Pass, ""},
+		{"knows only the name localhost, refuses with 421", serve(status(421)), "http", Unclear, Pass, ""},
+		{"429 for everyone", serve(status(429)), "http", Unclear, Unclear, ""},
+		{"429 for a foreign Host", serve(testsrv.ForeignHostGets(429)), "http", Unclear, Pass, ""},
+		{"408 for a foreign Host", serve(testsrv.ForeignHostGets(408)), "http", Unclear, Pass, ""},
+		{"redirects a foreign Host", serve(testsrv.ForeignHostGets(302)), "http", Unclear, Pass, ""},
+		{"echoes Origin without credentials", serve(testsrv.AllowOrigin(foreignOrigin)), "http", Gap, Gap, "Detail:any site can read replies Fix:"},
+		{"allows the origin null", serve(testsrv.AllowOrigin("null")), "http", Gap, Gap, "Detail:any site can read replies Fix:"},
+		{"allows one other site", serve(testsrv.AllowOrigin("https://app.example")), "http", Gap, Pass, ""},
+		{"CORS * twice, which browsers refuse", serve(testsrv.AllowOrigin("*", "*")), "http", Gap, Pass, ""},
+		{"broken server", serve(status(500)), "http", Unclear, Unclear, ""},
+		{"same 404 for everyone", serve(status(404)), "http", Gap, Pass, ""},
+		{"400 on http, nothing on https", serveRaw(raw("HTTP/1.1 400 Bad Request\r\n\r\n")), "http", Unclear, Pass, ""},
+		{"100 Continue before the reply", serveRaw(raw("HTTP/1.1 100 Continue\r\n\r\n" + page + "\r\n")), "http", Gap, Pass, ""},
+		{"endless body", serveRaw(func(c net.Conn) {
+			raw(page + "\r\n")(c)
+			for junk := bytes.Repeat([]byte("x"), 4096); ; {
+				if _, err := c.Write(junk); err != nil {
+					return
+				}
+			}
+		}), "http", Gap, Pass, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := tt.server(t)
+			start := time.Now()
+			r := run(t, s.Listener)[0]
+			if took := time.Since(start); took > 7*time.Second { // three timeouts of 2 s
+				t.Errorf("took %v", took)
+			}
+			if all := fmt.Sprintf("%+v", r); !strings.Contains(all, tt.mention) {
+				t.Errorf("got %q, want %q in it", all, tt.mention)
+			}
+			if r.Scheme != tt.scheme || r.Reason != "" {
+				t.Errorf("scheme %q, reason %q, want %q and none", r.Scheme, r.Reason, tt.scheme)
+			}
+			got := map[string]string{}
+			for _, res := range r.Results {
+				got[res.ID] = res.Outcome
+				if res.Detail == "" || (res.Outcome == Gap) != (res.Fix != "") {
+					t.Errorf("%+v: want a detail, and a fix for gaps only", res)
+				}
+			}
+			if got["host"] != tt.host || got["http-origin"] != tt.origin || got["exposure"] != Pass || len(got) != 3 {
+				t.Errorf("got %v, want host %s, http-origin %s, exposure pass", got, tt.host, tt.origin)
+			}
+			for _, q := range s.Requests() {
+				if q.Method != http.MethodGet && q.Method != http.MethodOptions {
+					t.Errorf("sent %s", q.Method)
+				}
+				if q.ContentLength != 0 || q.Header.Get("Cookie")+q.Header.Get("Authorization") != "" || q.UserAgent() != "localdoor/test" {
+					t.Errorf("unexpected body or headers: length %d, %v", q.ContentLength, q.Header)
+				}
+			}
+		})
+	}
+}
+
+func serve(h http.HandlerFunc) func(*testing.T) *testsrv.Server {
+	return func(t *testing.T) *testsrv.Server { return testsrv.HTTP(t, h) }
+}
+
+func serveTLS(h http.HandlerFunc) func(*testing.T) *testsrv.Server {
+	return func(t *testing.T) *testsrv.Server { return testsrv.HTTPS(t, h) }
+}
+
+func serveTLSOnly(h http.HandlerFunc) func(*testing.T) *testsrv.Server {
+	return func(t *testing.T) *testsrv.Server { return testsrv.HTTPSHangsUp(t, h) }
+}
+
+func serveTLSRedirect(h http.HandlerFunc) func(*testing.T) *testsrv.Server {
+	return func(t *testing.T) *testsrv.Server { return testsrv.HTTPSRedirects(t, h) }
+}
+
+func serveRaw(f func(net.Conn)) func(*testing.T) *testsrv.Server {
+	return func(t *testing.T) *testsrv.Server { return testsrv.Raw(t, f) }
+}
+
+func TestSendsExactlyTheRequestsInTheSpec(t *testing.T) {
+	s := testsrv.HTTP(t, testsrv.Weak)
+	run(t, s.Listener)
+	own := netip.AddrPortFrom(s.Listener.Addr, s.Listener.Port).String()
+	want := []string{
+		"GET / " + own + " ",
+		"GET / localdoor-probe.invalid ",
+		"GET / " + own + " https://localdoor-probe.invalid",
+		"OPTIONS / " + own + " https://localdoor-probe.invalid",
+	}
+	var got []string
+	for _, r := range s.Requests() {
+		got = append(got, r.Method+" "+r.URL.String()+" "+r.Host+" "+r.Header.Get("Origin"))
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	h := s.Requests()[3].Header
+	if h.Get("Access-Control-Request-Method") != "POST" || h.Get("Access-Control-Request-Headers") != "content-type" {
+		t.Errorf("preflight headers %v", h)
+	}
+}
+
+func TestSkipsTheForeignNameIfTheFirstReplyCannotBeCompared(t *testing.T) {
+	for _, code := range []int{400, 401, 403, 408, 421, 426, 429, 500, 503} {
+		s := testsrv.HTTP(t, testsrv.Status(code))
+		run(t, s.Listener)
+		for _, r := range s.Requests() {
+			if r.Host == foreignHost {
+				t.Errorf("%d: sent the foreign name anyway", code)
+			}
+		}
+	}
+}
+
+func TestNotHTTPIsNotChecked(t *testing.T) {
+	forever := func(c net.Conn) { _, _ = io.Copy(io.Discard, c) }
+	drip := func(c net.Conn) {
+		_, _ = io.WriteString(c, "HTTP/1.1 200 OK\r\nX: ")
+		for {
+			if _, err := io.WriteString(c, "x"); err != nil {
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	tests := []struct {
+		name   string
+		serve  func(net.Conn)
+		reason string
+		conns  int
+	}{
+		{"silent port", forever, "timeout", 1},
+		{"header that never ends, slowly", drip, "timeout", 1},
+		{"header over the size limit", raw("HTTP/1.1 200 OK\r\nX: " + strings.Repeat("x", 70_000) + "\r\n\r\n"), "not HTTP", 2},
+		{"speaks first", func(c net.Conn) { _, _ = io.WriteString(c, "220 hi\r\n"); forever(c) }, "not HTTP", 2},
+		{"escape codes in a header", raw("HTTP/1.1 200 OK\r\nServer: \x1b]0;x\x07\r\n\r\n"), "not HTTP", 2},
+		{"hangs up", func(net.Conn) {}, "not HTTP", 2},
+		{"400 on http, a bad record during the TLS handshake", func(c net.Conn) {
+			b := make([]byte, 4096)
+			if _, _ = c.Read(b); b[0] == 0x16 { // 0x16 starts a TLS handshake
+				_, _ = c.Write([]byte{0x80, 3, 3, 0, 4, 'a', 'b', 'c', 'd'})
+				return
+			}
+			_, _ = io.WriteString(c, "HTTP/1.1 400 Bad Request\r\n\r\n")
+		}, "not HTTP", 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := testsrv.Raw(t, tt.serve)
+			r := run(t, s.Listener)[0]
+			if r.Reason != tt.reason || r.Scheme != "" || len(r.Results) != 1 || s.Conns() != tt.conns {
+				t.Errorf("got %+v and %d connections, want reason %q, exposure only, %d connections", r, s.Conns(), tt.reason, tt.conns)
+			}
+		})
+	}
+}
+
+// Their plain-HTTP 400 comes from the TLS layer and says nothing about the service.
+func TestHTTPSWithoutAReplyIsNotChecked(t *testing.T) {
+	_, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	badCert := &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{{Certificate: [][]byte{{1}}, PrivateKey: key}}}
+	onHello := func(f func(net.Conn)) *tls.Config { // httptest itself refuses to start with badCert
+		return &tls.Config{MinVersion: tls.VersionTLS12, GetConfigForClient: func(h *tls.ClientHelloInfo) (*tls.Config, error) {
+			f(h.Conn)
+			return badCert, nil
+		}}
+	}
+	tests := []struct {
+		name   string
+		config *tls.Config
+		reason string
+	}{
+		{"wants a client certificate, TLS 1.2", &tls.Config{ClientAuth: tls.RequireAnyClientCert, MinVersion: tls.VersionTLS12, MaxVersion: tls.VersionTLS12}, "not HTTP"},
+		{"wants a client certificate, TLS 1.3", &tls.Config{ClientAuth: tls.RequireAnyClientCert, MinVersion: tls.VersionTLS13}, "not HTTP"},
+		{"malformed certificate", onHello(func(net.Conn) {}), "not HTTP"},
+		{"hangs up during the handshake", onHello(func(c net.Conn) { _ = c.Close() }), "not HTTP"},
+		{"too slow", onHello(func(net.Conn) { time.Sleep(requestTimeout + time.Second) }), "timeout"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := testsrv.HTTPSWith(t, tt.config, testsrv.Weak)
+			if r := run(t, s.Listener)[0]; r.Reason != tt.reason || r.Scheme != "" || len(r.Results) != 1 {
+				t.Errorf("got %+v, want %s, exposure only", r, tt.reason)
+			}
+		})
+	}
+}
+
+func TestDoesNotFollowRedirects(t *testing.T) {
+	other := testsrv.HTTP(t, testsrv.Weak)
+	s := testsrv.HTTP(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "http://"+netip.AddrPortFrom(other.Listener.Addr, other.Listener.Port).String(), http.StatusFound)
+	})
+	run(t, s.Listener)
+	if len(s.Requests()) != 4 || len(other.Requests()) != 0 {
+		t.Errorf("%d requests, %d followed, want 4 and 0", len(s.Requests()), len(other.Requests()))
+	}
+	elsewhere := testsrv.Raw(t, raw("HTTP/1.1 302 Found\r\nLocation: https://localhost:1/\r\n\r\n"))
+	run(t, elsewhere.Listener)
+	if elsewhere.Conns() != 5 {
+		t.Errorf("%d connections, want 5: the four requests and one try with TLS, all on this port", elsewhere.Conns())
+	}
+}
+
+func TestSkippedPortsAreNotDialled(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel() // if the skip list breaks, the dial fails here instead of reaching a real service
+	for _, port := range []uint16{22, 25, 53, 445, 3306, 5432, 6379, 9100, 11211, 27017} {
+		r := Run(ctx, []listen.Listener{{Addr: netip.IPv4Unspecified(), Port: port}}, "test")[0]
+		if !strings.HasPrefix(r.Reason, "skipped") || len(r.Results) != 1 || r.Results[0].Outcome != Gap {
+			t.Errorf("port %d: got %+v, want skipped, with its exposure", port, r)
+		}
+	}
+}
+
+func TestExposureUsesTheBoundAddress(t *testing.T) {
+	for addr, want := range map[string]string{
+		"127.0.0.1": Pass, "127.0.0.53": Pass, "::1": Pass,
+		"0.0.0.0": Gap, "::": Gap, "192.0.2.7": Gap, "fe80::1": Gap,
+	} {
+		if got := exposure(netip.MustParseAddr(addr)); got.Outcome != want {
+			t.Errorf("%s: got %s, want %s", addr, got.Outcome, want)
+		}
+	}
+}
+
+// No dialling here: a real service could be on [::1] at any port.
+func TestTargetsStayWithTheListedProgram(t *testing.T) {
+	at := func(addr string, port uint16) listen.Listener {
+		return listen.Listener{Addr: netip.MustParseAddr(addr), Port: port}
+	}
+	tests := []struct {
+		listener listen.Listener
+		others   []listen.Listener
+		want     string
+	}{
+		{at("127.0.0.53", 80), nil, "[127.0.0.53]"},
+		{at("192.0.2.7", 80), nil, "[192.0.2.7]"},
+		{at("0.0.0.0", 80), nil, "[127.0.0.1]"},
+		{at("0.0.0.0", 80), []listen.Listener{at("127.0.0.1", 81), at("127.0.0.2", 80), at("::1", 80)}, "[127.0.0.1]"},
+		{at("0.0.0.0", 80), []listen.Listener{at("127.0.0.1", 80)}, "[]"},
+		{at("::", 80), nil, "[::1 127.0.0.1]"},
+		{at("::", 80), []listen.Listener{at("::1", 80)}, "[127.0.0.1]"},
+		{at("::", 80), []listen.Listener{at("::1", 80), at("127.0.0.1", 80)}, "[]"},
+		{at("::", 80), []listen.Listener{at("0.0.0.0", 81), at("127.0.0.1", 81)}, "[::1 127.0.0.1]"},
+		{at("::", 80), []listen.Listener{at("0.0.0.0", 80)}, "[::1]"},
+		{at("::", 80), []listen.Listener{at("127.0.0.1", 80)}, "[::1]"},
+		{at("::", 80), []listen.Listener{at("0.0.0.0", 80), at("::1", 80)}, "[]"},
+	}
+	for _, tt := range tests {
+		if got := fmt.Sprint(targets(tt.listener, append(tt.others, tt.listener))); got != tt.want {
+			t.Errorf("%v with %v: got %s, want %s", tt.listener, tt.others, got, tt.want)
+		}
+	}
+}
+
+func TestTriesTheNextAddressOnlyIfItCannotConnect(t *testing.T) {
+	s := testsrv.HTTP(t, testsrv.Strict)
+	unreachable := netip.MustParseAddr("fe80::1") // without a zone the kernel refuses it, and nothing is sent
+	if r := check(t.Context(), s.Listener, []netip.Addr{unreachable, s.Listener.Addr}, "test"); r.Scheme != "http" {
+		t.Errorf("got %+v, want it checked on the second address", r)
+	}
+	if r := check(t.Context(), s.Listener, []netip.Addr{unreachable}, "test"); r.Reason != "could not connect" || len(r.Results) != 1 {
+		t.Errorf("got %+v, want could not connect, exposure only", r)
+	}
+	if r := check(t.Context(), s.Listener, nil, "test"); !strings.HasPrefix(r.Reason, "another listener") || len(r.Results) != 1 {
+		t.Errorf("got %+v, want another listener, exposure only", r)
+	}
+	mute := testsrv.Raw(t, func(net.Conn) {})
+	check(t.Context(), mute.Listener, []netip.Addr{mute.Listener.Addr, mute.Listener.Addr}, "test")
+	if mute.Conns() != 2 { // http and https on the first address
+		t.Errorf("%d connections, want 2: the first address did connect", mute.Conns())
+	}
+}
+
+// The first address answers 400 once and then refuses the TLS attempt.
+func TestDoesNotTryTheNextAddressAfterAReply(t *testing.T) {
+	first, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = first.Close() }()
+	port := netip.MustParseAddrPort(first.Addr().String()).Port()
+	next, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.2:%d", port)) // the same port needs a second loopback address
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = next.Close() }()
+	go func() {
+		c, err := first.Accept()
+		if err != nil {
+			return
+		}
+		defer func() { _ = c.Close() }()
+		_ = first.Close()
+		raw("HTTP/1.1 400 Bad Request\r\n\r\n")(c)
+	}()
+	l := listen.Listener{Addr: netip.MustParseAddr("127.0.0.1"), Port: port}
+	r := check(t.Context(), l, []netip.Addr{l.Addr, netip.MustParseAddr("127.0.0.2")}, "test")
+	if r.Reason != "could not connect" || len(r.Results) != 1 { // next never answers, so dialling it gives "timeout"
+		t.Errorf("got %+v, want could not connect, exposure only", r)
+	}
+}
+
+func TestKeepsTheOrderAndTheLimitWithManyListeners(t *testing.T) {
+	var busy, most atomic.Int32
+	slow := func(w http.ResponseWriter, r *http.Request) {
+		n := busy.Add(1)
+		defer busy.Add(-1)
+		for old := most.Load(); n > old && !most.CompareAndSwap(old, n); old = most.Load() {
+		}
+		time.Sleep(20 * time.Millisecond)
+		testsrv.Strict(w, r)
+	}
+	var listeners []listen.Listener
+	for range 20 {
+		listeners = append(listeners, testsrv.HTTP(t, slow).Listener)
+	}
+	for i, r := range run(t, listeners...) {
+		if r.Listener != listeners[i] || r.Scheme != "http" {
+			t.Errorf("report %d: got %+v", i, r)
+		}
+	}
+	if n := most.Load(); n < 2 || n > 8 {
+		t.Errorf("%d requests at once, want 2 to 8", n)
+	}
+}
