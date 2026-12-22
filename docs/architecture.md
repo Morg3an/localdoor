@@ -64,4 +64,4 @@ The one place that opens connections, so the one place to audit.
 | `Makefile` targets, `tools/versions.env`, `tools/install-release-tools.sh` | drop web, container and Bun parts; add `make check` |
 | `.github/workflows/ci.yml` | keep the `go` job only |
 | `.github/workflows/release.yml`, `tools/release.sh` | keep the release job; drop both image jobs; publish the draft at the end of the release job |
-| `.golangci.yml`, `.pre-commit-config.yaml`, `.gitleaks.toml`, `renovate.json`, `.editorconfig` | drop Soloist-specific rules and web hooks |
+| `.pre-commit-config.yaml`, `renovate.json`, `.editorconfig` | drop web hooks and npm rules |

@@ -20,9 +20,8 @@ If the code and `docs/spec.md` disagree, stop and ask. Don't quietly change eith
 - Linux x86_64 and arm64
 
 ## Commands
-Slice 0 creates these. Until it is done, the hooks that need them do nothing.
 ```bash
-make check   # fast: go vet + go test ./...   (the Stop hook runs this)
+make check   # fast: guard tests, go vet, go test ./...   (the Stop hook runs this)
 make test    # go test -race ./...            (needs gcc)
 make lint    # gofumpt check, go vet, staticcheck, golangci-lint
 make sec     # govulncheck, gosec, osv-scanner, semgrep, trivy fs, gitleaks

@@ -9,10 +9,12 @@ BLOCK = ["git add .", "git commit -m 'x'", "git push", "git -C . push origin mai
          "env A=1 git push", "timeout 5 git push", "sudo git push", "find . | xargs git add", "git -c alias.x=commit x",
          "git checkout -- a.go", "git restore a.go", "git branch new", "git diff --output=x", "echo hi\ngit commit -m x",
          "git \\\ncommit", "(git push)", "gh pr create", "gh api repos/x/y -X POST", "gh release create v1", "git commit -m 'unclosed",
-         "if true; then git push; fi", "git"" ""push"]
+         "if true; then git push; fi", "git"" ""push",
+         "sudo -u me gh pr create", "timeout -s KILL 5 git bisect start", "find . -exec gh pr create \\;"]
 ALLOW = ["git status", "git -C . diff", "git log --oneline -5", "git show HEAD:a.go", "git --no-pager diff --stat",
          "make check", "go test ./...", "grep -rn 'git commit' docs", "grep git AGENTS.md", "cat .gitignore",
-         "gh pr view 3", "gh pr checks", "ls && git status", "rg 'git push' AGENTS.md", "git diff | head", "echo done"]
+         "gh pr view 3", "gh pr checks", "ls && git status", "rg 'git push' AGENTS.md", "git diff | head", "echo done",
+         "git for-each-ref", "timeout 60 grep -rn git docs", "find . -name git -type d"]
 bad = [f"should block: {c!r}" for c in BLOCK if not problem(c)] + [f"should allow: {c!r} ({problem(c)})" for c in ALLOW if problem(c)]
 print("\n".join(bad) or f"ok: {len(BLOCK)} blocked, {len(ALLOW)} allowed")
 raise SystemExit(bool(bad))
