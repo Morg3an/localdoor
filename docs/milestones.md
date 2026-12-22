@@ -37,7 +37,7 @@ repo  list  http  ws    report release
 - **Done when:** every row of §8 passes and golden files match `spec.md` §6
 
 ## S5: Release v0.1.0 (1 to 2 evenings)
-- `README.md` with a demo GIF, `SECURITY.md`, `CHANGELOG.md`, `LICENSE`, release workflow
+- `README.md` with a demo GIF, `SECURITY.md`, `CHANGELOG.md`, release workflow
 - The checklist in `security.md` §5
 - **Done when:** you install from the release page on a clean account and the signature verifies
 
