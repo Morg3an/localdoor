@@ -12,7 +12,7 @@ import shlex
 import sys
 
 READ_GIT = {"status", "diff", "log", "show", "blame", "ls-files", "rev-parse", "grep",
-            "describe", "shortlog", "cat-file", "merge-base", "version", "help"}
+            "describe", "shortlog", "cat-file", "merge-base", "for-each-ref", "version", "help"}
 WRITE_GIT = {"add", "am", "apply", "branch", "checkout", "cherry-pick", "clean", "commit",
              "commit-tree", "config", "fetch", "gc", "init", "merge", "mv", "notes", "pull",
              "push", "rebase", "remote", "reset", "restore", "revert", "rm", "stash",
@@ -60,7 +60,7 @@ def problem(command, depth=0):
 
     start = True
     for i, word in enumerate(words):
-        if SEPARATORS.match(word):
+        if SEPARATORS.match(word) or word in {"-exec", "-execdir", "-ok", "-okdir"}:  # find runs what follows
             start = True
             continue
         end = next((j for j in range(i + 1, len(words)) if SEPARATORS.match(words[j])), len(words))
@@ -78,8 +78,9 @@ def problem(command, depth=0):
                 found = problem(a, depth + 1)
                 if found:
                     return found
-        # `VAR=x git ...` and `timeout 5 git ...` still start a command.
-        start = start and (name in WRAPPERS or "=" in word or word.startswith("-") or re.fullmatch(r"\d+[smhd]?", word) is not None)
+        # `VAR=x git ...`, `timeout 5 git ...` and `sudo -u me git ...` still start a command.
+        start = start and (name in WRAPPERS or "=" in word or word.startswith("-") or re.fullmatch(r"\d+[smhd]?", word) is not None
+                           or (i > 0 and words[i - 1].startswith("-")))
     return None
 
 
