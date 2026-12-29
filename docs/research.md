@@ -1,6 +1,6 @@
 # localdoor: Research
 
-Checked on **2026-12-22**. Browser and CVE facts go stale, so re-check §1 and §2 before each release and update the date.
+§1 and §2 checked on **2026-12-29**, the rest on 2026-12-22. Browser and CVE facts go stale, so re-check §1 and §2 before each release and update the date.
 Labels: **[source]** read in the linked page · **[tested]** we ran it · **[inferred]** our conclusion.
 
 ## 1. What browsers already do
@@ -11,12 +11,13 @@ The feature is called Local Network Access (LNA): a public page needs the user's
 | Chrome has put these requests behind a prompt since version 142 | [source] [blink-dev](https://www.mail-archive.com/blink-dev@chromium.org/msg15688.html) |
 | Chrome 145 split the permission into `local-network` and `loopback-network` | [source] same thread |
 | WebSocket and WebTransport connections are covered too | [source] [Chrome docs](https://developer.chrome.com/docs/modern-web-guidance/guides/security/local-network-access) |
-| Firefox is rolling out the same restrictions gradually, starting with version 151 | [source] [Mozilla support](https://support.mozilla.org/en-US/kb/control-personal-device-local-network-permissions-firefox) |
-| WebKit is building it: the tracking bug is still open | [source] [WebKit 250607](https://bugs.webkit.org/show_bug.cgi?id=250607) |
+| For WebSockets Chrome planned this for version 147, later than the first restrictions. We found no release note that confirms the version | [source] [blink-dev](https://groups.google.com/a/chromium.org/g/blink-dev/c/O6GMKt44Ups) |
+| Firefox has the restrictions on by default for all users since version 153 (2026-07-21), for the local network and for apps on the device | [source] [release notes](https://www.firefox.com/en-US/firefox/153.0/releasenotes/) |
+| WebKit is building it: the tracking bug and the one for turning it on by default are still open | [source] [WebKit 250607](https://bugs.webkit.org/show_bug.cgi?id=250607), [295047](https://bugs.webkit.org/show_bug.cgi?id=295047) |
 | MDN lists subresources, `fetch`, subframes, service workers, WebSocket, WebTransport and WebRTC as gated | [source] [MDN](https://developer.mozilla.org/docs/Web/Security/Defenses/Local_network_access) |
 | Chrome does not restrict **main-frame navigation** | [source] [blink-dev](https://groups.google.com/a/chromium.org/g/blink-dev/c/8AK8V4fSZFU) |
 | On an insecure `http://` page the permission is denied automatically | [source] Chrome docs |
-| A 2026 master's thesis found the prompt mostly stops classic DNS rebinding, and describes a bypass using local TLS | [source] abstract only, [Radboud](https://www.cs.ru.nl/masters-theses/2026/S_van_Ieperen___Local_Network_Access_Standard_A_Security_Evaluation.pdf) |
+| A 2026 master's thesis found that the prompt mitigates traditional DNS rebinding. It also describes a one-way bypass: the server name in a failed local TLS handshake reaches a local program before any prompt | [source] abstract only, [Radboud](https://www.cs.ru.nl/masters-theses/2026/S_van_Ieperen___Local_Network_Access_Standard_A_Security_Evaluation.pdf) |
 
 **What this means [inferred].** "Any website can reach your local apps" is no longer true in an up-to-date browser. The honest question is: *if the prompt is allowed, missing or bypassed, what is left?* Cases that remain:
 - the user clicks Allow, or allowed the site earlier
@@ -29,9 +30,9 @@ The feature is called Local Network Access (LNA): a public page needs the user's
 | Case | What happened | Would localdoor flag it? |
 |---|---|---|
 | [CVE-2026-22812](https://github.com/anomalyco/opencode/security/advisories/GHSA-vxw4-wv6m-9hhh), OpenCode before 1.0.216 | Local HTTP server, no login, `Access-Control-Allow-Origin: *`, command execution | **Yes**, `http-origin`. This is our main test case |
-| [CVE-2026-44211](https://advisories.gitlab.com/npm/cline/CVE-2026-44211/), Cline kanban | Local WebSocket with no `Origin` check | **Yes if** the socket is on a probed path. The advisory names `/api/runtime/ws`, so it is in our path list |
-| [GHSA-6rrh-crf8-pfvx](https://github.com/anomalyco/opencode/security/advisories/GHSA-6rrh-crf8-pfvx), OpenCode 2.0.0 to 2.2.5 | A planted file was served from OpenCode's own origin after a top-level navigation. Read through a third-party summary, not the advisory | **No.** The attack is same-origin, so header checks can't see it. Don't use it as a motivating example |
-| Spotify Soloist | The vendor docs describe a WebSocket with no auth, TLS or `Origin` check | **Expected yes.** Not tested against the real binary yet (slice 3) |
+| [CVE-2026-44211](https://advisories.gitlab.com/npm/cline/CVE-2026-44211/), Cline kanban | Local WebSocket with no `Origin` check. Versions up to 2.13.0 are affected, and the advisory lists no fixed one | **Yes if** the socket is on a probed path. The advisory names `/api/runtime/ws`, so it is in our path list |
+| [GHSA-6rrh-crf8-pfvx](https://github.com/anomalyco/opencode/security/advisories/GHSA-6rrh-crf8-pfvx), OpenCode 2.0.0 to 2.2.5 | A planted file was served from OpenCode's own origin after a top-level navigation. Fixed in 2.2.6 | **No.** The attack is same-origin, so header checks can't see it. Don't use it as a motivating example |
+| Spotify Soloist | The [vendor docs](https://developer.spotify.com/documentation/soloist/reference/websocket-api) say the WebSocket has no authentication, TLS or `Origin` validation. It is off unless started with `--ws` | **Expected yes.** Not tested against the real binary yet (slice 3) |
 
 ## 3. Existing tools
 | Tool | Does | Gap we fill |
@@ -42,7 +43,7 @@ The feature is called Local Network Access (LNA): a public page needs the user's
 
 We found no tool that checks every local listener for exposure, `Host` and `Origin` together. That rests on a few searches, so write "we didn't find one", never "the first".
 
-The name: one search showed no obvious clash with a tool called `localdoor`. Check GitHub, pkg.go.dev and Fedora packages before the first tag.
+The name, checked on 2026-12-29: no package called `localdoor` on pkg.go.dev, Fedora, npm or crates.io. PyPI couldn't be read. GitHub has two unrelated repositories with that name, both without stars.
 
 ## 4. What our own test showed [tested]
 A throwaway probe ran on Linux against local servers on 2026-12-22. The code was thrown away; these results shaped the spec.
