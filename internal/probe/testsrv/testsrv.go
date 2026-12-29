@@ -207,10 +207,16 @@ func OnlyLocalhost(status int) http.HandlerFunc {
 
 // NameLikeTLS accepts any name in Host, but only if the client asked for the same name in TLS.
 func NameLikeTLS(w http.ResponseWriter, r *http.Request) {
-	name, _, _ := net.SplitHostPort(r.Host)
-	if _, err := netip.ParseAddr(name); err != nil && name != r.TLS.ServerName {
+	if !SameNameInTLS(r) {
 		w.WriteHeader(http.StatusMisdirectedRequest)
 	}
+}
+
+// SameNameInTLS reports whether Host is an address, or the name the client asked for in TLS.
+func SameNameInTLS(r *http.Request) bool {
+	name, _, _ := net.SplitHostPort(r.Host)
+	_, err := netip.ParseAddr(name)
+	return err == nil || name == r.TLS.ServerName
 }
 
 // ToOwnAddress redirects /, and every page asked for under another name, to its own address.
@@ -261,9 +267,9 @@ func Strict(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// HangForeign answers its own page and never answers a foreign Host or Origin.
+// HangForeign answers its own page and never answers a foreign Host or Origin on /.
 func HangForeign(_ http.ResponseWriter, r *http.Request) {
-	if foreign(r) {
+	if foreign(r) && r.URL.Path == "/" { // on every path it would take 26 s
 		<-r.Context().Done()
 	}
 }
