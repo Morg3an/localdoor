@@ -17,7 +17,7 @@ BLOCK = ["git add .", "git commit -m 'x'", "git push", "git -C . push origin mai
          "GIT_EXTERNAL_DIFF=./x.sh git diff", "env A=1 GIT_PAGER=x git log", "export A=1 GIT_SSH=x; git diff",
          "true && GIT_EXTERNAL_DIFF=x make check",
          "HOME=/tmp/x git diff", "env XDG_CONFIG_HOME=/tmp/x git log", "HOME=/tmp/x bash -c 'git diff'", "export HOME=/tmp/x; git diff",
-         "HOME+=/x git diff", "XDG_CONFIG_HOME+=/tmp/x git diff"]
+         "HOME+=/x git diff", "XDG_CONFIG_HOME+=/tmp/x git diff", "f() { local -x GIT_EXTERNAL_DIFF=./x; git diff; }; f"]
 ALLOW = ["git status", "git -C . diff", "git log --oneline -5", "git show HEAD:a.go", "git --no-pager diff --stat",
          "make check", "go test ./...", "grep -rn 'git commit' docs", "grep git AGENTS.md", "cat .gitignore",
          "gh pr view 3", "gh pr checks", "ls && git status", "rg 'git push' AGENTS.md", "git diff | head", "echo done",

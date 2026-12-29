@@ -22,7 +22,7 @@ GIT_ARG_OPTS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-p
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "fish"}
 WRAPPERS = {"env", "command", "exec", "nohup", "nice", "time", "timeout", "xargs", "setsid",
             "sudo", "doas", "stdbuf", "builtin", "then", "do", "else", "if", "while", "!", "{", "(",
-            "export", "declare", "typeset", "readonly"}
+            "export", "declare", "typeset", "readonly", "local"}
 SEPARATORS = re.compile(r"^[;&|()\n]+$")
 
 
