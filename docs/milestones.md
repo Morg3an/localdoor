@@ -11,7 +11,7 @@ repo  list  http  ws    report release
 ## Before S0 (Morgan)
 - [x] Decide each row in `decisions.md` (D1 to D14 accepted 2026-12-22)
 - [ ] Create the public GitHub repo and commit these context files
-- [ ] Protect `main`: PR required, CI must pass
+- [ ] After each push to `main`, check that CI passes (no PR needed)
 - [ ] Check that the hooks fire (step 4 of `START-HERE.md` in the zip)
 
 ## S0: Repo that builds (1 evening)

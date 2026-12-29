@@ -35,7 +35,7 @@ Scan results from a real machine never go into the repo. Test data is made up.
 | `AGENTS.md` | misunderstandings | an agent that ignores it |
 | Permission rules | the usual form of a git write | `git -C . push` and similar |
 | `guard.py` hook | git and `gh` writes in the forms it can parse, including `-C`, wrappers and `bash -c` | a script or program that calls git itself |
-| Branch protection on `main` | anything reaching `main` without a PR | nothing on the laptop |
+| CI on `main` | nothing, but it shows a broken commit right after the push | anything before the push. `main` takes direct pushes |
 
 So review every diff before running a handoff's commands. For stronger isolation, run Claude Code in its sandbox.
 

@@ -24,10 +24,10 @@ jobs:
           cache: false
       - run: echo "$HOME/.local/bin" >> "$GITHUB_PATH" # release tools + pipx
       - run: make tools
-      - run: make check
+      - run: python3 .claude/hooks/test_guard.py # the rest of `make check` runs below
       - run: make lint # gofumpt, vet, staticcheck, golangci-lint
       - run: make test
       - run: go test -fuzz=FuzzParse -fuzztime=30s ./internal/listen
-      - run: go test -fuzz=FuzzClean -fuzztime=30s ./cmd/localdoor
+      - run: go test -fuzz=FuzzClean -fuzztime=30s ./internal/report
       - run: make sec # govulncheck, gosec, osv-scanner, semgrep, trivy, gitleaks
       - run: make build
