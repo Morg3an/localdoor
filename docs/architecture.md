@@ -48,7 +48,7 @@ The one place that opens connections, so the one place to audit.
 - Separate `Host` header and dial address: set `Request.Host`, dial the listener.
 - Writes one request to one connection and reads one reply, without `http.Client`. So there are no redirects, proxies, cookies, retries or keep-alives to switch off.
 - `InsecureSkipVerify: true` with a comment and a `gosec` waiver: we dial our own machine and send nothing secret, and self-signed certificates are normal here.
-- WebSocket: a `GET` with the upgrade headers. On 101, check `Sec-WebSocket-Accept`, then close.
+- WebSocket: a `GET` with the upgrade headers. On 101, check `Sec-WebSocket-Accept`, `Upgrade` and `Connection`, then close.
 - Limits from `spec.md` §7. A limited reader caps the whole reply. No check needs the body, so it is never read.
 
 ## 5. Tests
