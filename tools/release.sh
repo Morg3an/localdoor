@@ -17,10 +17,9 @@ for arch in amd64 arm64; do
 	d=dist/$name
 	mkdir -p "$d"
 	GOOS=linux GOARCH=$arch go build -trimpath -ldflags "-s -w -buildid= -X main.release=$ver" -o "$d/localdoor" ./cmd/localdoor
-	# shortcut: binary and licence only, add README.md and CHANGELOG.md when S5 writes them
-	cp LICENSE "$d/"
+	cp LICENSE README.md CHANGELOG.md "$d/"
 	chmod 755 "$d" "$d/localdoor"
-	chmod 644 "$d/LICENSE"
+	chmod 644 "$d"/{LICENSE,README.md,CHANGELOG.md}
 	tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner --format=gnu \
 		-C dist -cf - "$name" | gzip -9n >"dist/$name.tar.gz"
 	rm -rf "$d"

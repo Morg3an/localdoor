@@ -1,0 +1,70 @@
+name: release
+
+# Pushing a tag vX.Y.Z publishes that release: reproducible tarballs (checked by building
+# twice), SHA256SUMS, an SBOM scanned by Grype, cosign keyless signatures and GitHub build
+# provenance. The notes are that version's part of CHANGELOG.md. The release stays a draft
+# until every file is uploaded. A failed job: delete the draft if there is one, fix, then release
+# the next patch version. Never reuse a tag: Go's module proxy may keep the first copy forever.
+# Verify steps: README, "Verify a download".
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions: {}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # create the release and upload its files
+      id-token: write # GitHub's OIDC token: cosign keyless signing and build provenance
+      attestations: write # store the build provenance
+    env:
+      VERSION: ${{ github.ref_name }} # only ever used quoted; tools/release.sh checks its format
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Release notes, from CHANGELOG.md
+        run: |
+          awk -v v="$VERSION" '/^## / { on = ($2 == v); next } on' CHANGELOG.md >"$RUNNER_TEMP/notes.md"
+          grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md" || { echo "write '## $VERSION' in CHANGELOG.md first" >&2; exit 1; }
+      - name: Build twice; the tarballs must be identical
+        run: |
+          make release VERSION="$VERSION"
+          cp dist/SHA256SUMS "$RUNNER_TEMP/first"
+          make release VERSION="$VERSION"
+          diff "$RUNNER_TEMP/first" dist/SHA256SUMS
+      - name: The binary runs and reports this version
+        run: |
+          tar -xzf "dist/localdoor-$VERSION-linux-amd64.tar.gz" -C "$RUNNER_TEMP"
+          test "$("$RUNNER_TEMP/localdoor-$VERSION-linux-amd64/localdoor" version)" = "$VERSION"
+      - run: make test
+      - run: tools/install-release-tools.sh signing # syft, grype, cosign at tools/versions.env, checksum-verified
+      - name: SBOM of the built binary (it includes Go's standard library) and its vulnerability scan
+        run: |
+          syft scan "dir:$RUNNER_TEMP/localdoor-$VERSION-linux-amd64" --source-name localdoor \
+            --source-version "$VERSION" -o spdx-json="dist/localdoor-$VERSION.spdx.json"
+          grype "sbom:dist/localdoor-$VERSION.spdx.json" --fail-on high
+      - name: Sign every file (cosign keyless, recorded in Sigstore's public log)
+        working-directory: dist
+        run: |
+          for f in *.tar.gz SHA256SUMS *.spdx.json; do
+            cosign sign-blob --yes --bundle "$f.sigstore.json" "$f"
+          done
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*.tar.gz
+      - name: Draft the release with every file, then publish it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$VERSION" --draft --verify-tag --title "localdoor $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" dist/*
+          gh release edit "$VERSION" --draft=false
