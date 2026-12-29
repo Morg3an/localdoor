@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/Morg3an/localdoor/internal/listen"
 	"github.com/Morg3an/localdoor/internal/probe"
@@ -84,6 +85,16 @@ func TestShowPrintsResultsWithoutControlCharacters(t *testing.T) {
 	if stdout.String() != want {
 		t.Errorf("got\n%s\nwant\n%s", stdout.String(), want)
 	}
+}
+
+func FuzzClean(f *testing.F) {
+	f.Add("a\x1b[31m\nb\u202e\u009b\u2028\xff")
+	f.Fuzz(func(t *testing.T, s string) {
+		got := clean(s)
+		if strings.ContainsFunc(got, func(r rune) bool { return unicode.In(r, unicode.C, unicode.Zl, unicode.Zp) }) {
+			t.Errorf("%q became %q, with an invisible character in it", s, got)
+		}
+	})
 }
 
 func TestPickKeepsOnlyTheRequestedPorts(t *testing.T) {

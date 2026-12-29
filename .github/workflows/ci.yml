@@ -28,5 +28,6 @@ jobs:
       - run: make lint # gofumpt, vet, staticcheck, golangci-lint
       - run: make test
       - run: go test -fuzz=FuzzParse -fuzztime=30s ./internal/listen
+      - run: go test -fuzz=FuzzClean -fuzztime=30s ./cmd/localdoor
       - run: make sec # govulncheck, gosec, osv-scanner, semgrep, trivy, gitleaks
       - run: make build
