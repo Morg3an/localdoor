@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"net/netip"
 	"os"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -62,6 +63,10 @@ func all(proc fs.FS) ([]Listener, error) {
 		l := Listener{Addr: a.Addr(), Port: a.Port()}
 		if comm, err := fs.ReadFile(proc, fmt.Sprintf("%d/comm", pid)); err == nil && pid != 0 { // the process may be gone: unknown
 			l.Process, l.PID = strings.TrimSuffix(string(comm), "\n"), pid
+			if exe, err := fs.ReadLink(proc, fmt.Sprintf("%d/exe", pid)); err == nil && l.Process == "MainThread" { // Node 24 renames its main thread
+				name := strings.TrimSuffix(path.Base(exe), " (deleted)")
+				l.Process = name[:min(len(name), 15)] // the most comm can hold, so a long name can't fake columns
+			}
 		}
 		out = append(out, l)
 	}

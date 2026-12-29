@@ -37,6 +37,7 @@ localdoor version                   same as -version
 - Read `/proc/net/tcp` and `/proc/net/tcp6`, state `0A`.
 - Merge duplicates: the same port on `0.0.0.0` and `::` is one listener if one process holds both, or if both owners are unknown. Otherwise list both.
 - Process name and PID through `/proc/<pid>/fd`, best effort. "unknown" when not permitted.
+- The name is `/proc/<pid>/comm`. If that is `MainThread`, as with Node 24, use the file name of the program (`/proc/<pid>/exe`) when it can be read, cut to 15 bytes, the most `comm` can hold.
 - Dial `127.0.0.1` for `0.0.0.0`, `::1` for `::`, otherwise the bound address. If `::1` can't be reached, try `127.0.0.1`, unless `0.0.0.0` is listed separately on that port: that is another program.
 - Don't dial `127.0.0.1` or `::1` for a wildcard listener if that address is listed separately on that port: the other listener answers there. With no address left, no web checks are run and the reason is given (`another listener answers on the loopback address of this port`).
 - Localdoor opens no listener itself.

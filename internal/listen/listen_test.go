@@ -113,6 +113,29 @@ func TestAllLeavesOutThePIDWithoutAName(t *testing.T) { // the process ended in 
 	}
 }
 
+func TestAllNamesNodeByItsProgramFile(t *testing.T) { // Node 24 calls its main thread MainThread
+	for _, tc := range []struct{ comm, exe, want string }{
+		{"MainThread", "/usr/bin/node-24", "node-24"},
+		{"MainThread", "/usr/bin/node (deleted)", "node"}, // updated while it runs
+		{"MainThread", "", "MainThread"},                  // link not readable
+		{"MainThread", "/home/alice/ (deleted)", ""},      // never a directory, it may be a user name
+		{"MainThread", "/tmp/a-name-that-fakes-a-column", "a-name-that-fak"},
+		{"api", "/usr/bin/python3", "api"},
+	} {
+		proc := fstest.MapFS{
+			"net/tcp": file(header + "   0: 0100007F:0BB8" + none4 + "0A" + rest + "100 1 0000000000000000 100 0 0 10 0\n"),
+			"10/comm": file(tc.comm + "\n"), "10/fd/3": link("socket:[100]"),
+		}
+		if tc.exe != "" {
+			proc["10/exe"] = link(tc.exe)
+		}
+		got, err := all(proc)
+		if err != nil || len(got) != 1 || got[0].Process != tc.want || got[0].PID != 10 {
+			t.Errorf("comm %q, exe %q: got %+v, %v, want process %q", tc.comm, tc.exe, got, err, tc.want)
+		}
+	}
+}
+
 func TestAllWorksWithoutIPv6(t *testing.T) {
 	got, err := all(fstest.MapFS{"net/tcp": file(tcp4)})
 	if err != nil || len(got) != 2 {
