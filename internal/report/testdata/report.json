@@ -1,0 +1,140 @@
+{
+  "schema": 1,
+  "version": "v0.1.0",
+  "listeners": [
+    {
+      "address": "0.0.0.0",
+      "port": 8000,
+      "process": "python3",
+      "pid": 80,
+      "scheme": "http",
+      "verdict": "open-to-network",
+      "reason": "",
+      "checks": [
+        {
+          "id": "exposure",
+          "result": "gap",
+          "detail": "listens on 0.0.0.0, reachable from your network unless a firewall blocks it",
+          "fix": "bind to 127.0.0.1"
+        },
+        {
+          "id": "host",
+          "result": "gap",
+          "detail": "answered a request for another site's name",
+          "fix": "reject unknown Host headers"
+        },
+        {
+          "id": "http-origin",
+          "result": "pass",
+          "detail": "other sites can't read replies"
+        },
+        {
+          "id": "ws-origin",
+          "result": "none-found",
+          "detail": "no WebSocket found on 5 common paths"
+        },
+        {
+          "id": "ws-rebind",
+          "result": "none-found",
+          "detail": "no WebSocket found on 5 common paths"
+        }
+      ],
+      "notes": [
+        "answers at / without a login. That is fine for a public page, not for an API"
+      ]
+    },
+    {
+      "address": "127.0.0.1",
+      "port": 5432,
+      "process": "",
+      "pid": 0,
+      "scheme": "",
+      "verdict": "not-checked",
+      "reason": "skipped, this port is normally PostgreSQL",
+      "checks": [
+        {
+          "id": "exposure",
+          "result": "pass",
+          "detail": "loopback only"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "address": "127.0.0.1",
+      "port": 9090,
+      "process": "soloist",
+      "pid": 4121,
+      "scheme": "http",
+      "verdict": "browser-prompt-only",
+      "reason": "",
+      "checks": [
+        {
+          "id": "exposure",
+          "result": "pass",
+          "detail": "loopback only"
+        },
+        {
+          "id": "host",
+          "result": "unclear",
+          "detail": "can't be judged: / already answers with an error or a login"
+        },
+        {
+          "id": "http-origin",
+          "result": "pass",
+          "detail": "other sites can't read replies"
+        },
+        {
+          "id": "ws-origin",
+          "result": "gap",
+          "detail": "accepted a WebSocket from another site at /",
+          "fix": "check Origin against an allowlist, or put an authenticating proxy in front"
+        },
+        {
+          "id": "ws-rebind",
+          "result": "gap",
+          "detail": "accepted a WebSocket under another site's name at /",
+          "fix": "reject unknown Host headers, and check Origin against an allowlist"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "address": "::1",
+      "port": 5173,
+      "process": "node",
+      "pid": 77,
+      "scheme": "http",
+      "verdict": "no-gap-found",
+      "reason": "",
+      "checks": [
+        {
+          "id": "exposure",
+          "result": "pass",
+          "detail": "loopback only"
+        },
+        {
+          "id": "host",
+          "result": "pass",
+          "detail": "refused a request for another site's name"
+        },
+        {
+          "id": "http-origin",
+          "result": "pass",
+          "detail": "other sites can't read replies"
+        },
+        {
+          "id": "ws-origin",
+          "result": "none-found",
+          "detail": "no WebSocket found on 5 common paths"
+        },
+        {
+          "id": "ws-rebind",
+          "result": "none-found",
+          "detail": "no WebSocket found on 5 common paths"
+        }
+      ],
+      "notes": []
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 # localdoor: Specification (v0.1.0)
 
-Status: agreed 2026-12-22 (decisions D1 to D14). This file is the contract. Code, tests and README follow it, not the other way round.
+Status: agreed 2026-12-22 (decisions D1 to D14) and 2026-12-29 (D15). This file is the contract. Code, tests and README follow it, not the other way round.
 
 ## 1. What it does
 Lists TCP listeners on this Linux machine, probes the ones that speak HTTP, and prints one verdict per listener with the reason and a fix.
@@ -16,11 +16,11 @@ localdoor [flags] [port ...]
 ```
 - No ports: check every listener. With ports: only those.
 - An argument that isn't a port from 1 to 65535 is a usage error, and so is anything that looks like a host or URL.
-- A requested port with no listener is an error on stderr and exit code 2.
+- A requested port with no listener is an error on stderr and exit code 2. Nothing is scanned then, not even the other ports.
 
 | Exit code | Meaning |
 |---|---|
-| 0 | finished, no gap found (some listeners may be "not checked") |
+| 0 | finished, no gap found (some listeners may be "not checked", or there are none) |
 | 1 | finished, at least one listener is `open-to-network` or `browser-prompt-only` |
 | 2 | usage error, or the scan couldn't run |
 
@@ -133,24 +133,45 @@ First match wins.
 An `open-to-network` listener is still probed, and its other gaps are listed too.
 
 ## 6. Output
-Sorted by verdict in the order above, then by port.
+Sorted by verdict in the order above, then by port and address.
 
 ```
-PORT   PROCESS        VERDICT
-8000   python3        Open to your network
-         exposure     listens on 0.0.0.0, reachable from your network unless a firewall blocks it
-         host         answered a request for another site's name
-         fix          bind to 127.0.0.1, and reject unknown Host headers
-9090   soloist        Only the browser's prompt protects this
-         ws-origin    accepted a WebSocket from another site at /
-         fix          check Origin against an allowlist, or put an authenticating proxy in front
-5173   node           No gap found
-         note         no WebSocket found on 5 common paths
+PORT   PROCESS      ADDRESS    VERDICT
+8000   python3      0.0.0.0    Open to your network
+       exposure     gap: listens on 0.0.0.0, reachable from your network unless a firewall blocks it
+       fix          bind to 127.0.0.1
+       host         gap: answered a request for another site's name
+       fix          reject unknown Host headers
+       http-origin  pass: other sites can't read replies
+       ws-origin    none-found: no WebSocket found on 5 common paths
+       ws-rebind    none-found: no WebSocket found on 5 common paths
+       note         answers at / without a login. That is fine for a public page, not for an API
+5432   unknown      127.0.0.1  Not checked
+       exposure     pass: loopback only
+       not checked  skipped, this port is normally PostgreSQL
+9090   soloist      127.0.0.1  Only the browser's prompt protects this
+       exposure     pass: loopback only
+       host         unclear: can't be judged: / already answers with an error or a login
+       http-origin  pass: other sites can't read replies
+       ws-origin    gap: accepted a WebSocket from another site at /
+       fix          check Origin against an allowlist, or put an authenticating proxy in front
+       ws-rebind    gap: accepted a WebSocket under another site's name at /
+       fix          reject unknown Host headers, and check Origin against an allowlist
+5173   node         ::1        No gap found
+       exposure     pass: loopback only
+       host         pass: refused a request for another site's name
+       http-origin  pass: other sites can't read replies
+       ws-origin    none-found: no WebSocket found on 5 common paths
+       ws-rebind    none-found: no WebSocket found on 5 common paths
 
-3 services: 1 open to your network, 1 behind the browser prompt only, 1 with no gap found.
+4 services: 1 open to your network, 1 not checked, 1 behind the browser prompt only, 1 with no gap found.
 "No gap found" is not proof of safety: localdoor tests / and common WebSocket paths only.
 ```
-The last line is always printed in text mode. No colour when stdout isn't a terminal or `NO_COLOR` is set.
+- Every check that ran is listed with its result, passed ones too. Each gap is followed by its own fix.
+- If no web checks ran, `not checked` gives the reason, also for a listener that is open to the network.
+- The summary leaves out verdicts that didn't occur. With no listeners at all it is `0 services.`
+- The last line is always printed in text mode.
+- Colour: "Open to your network" is red and "Only the browser's prompt protects this" is yellow. Nothing is green, because "no gap found" is not proof of safety. No colour when stdout isn't a terminal or `NO_COLOR` is set.
 
 ### JSON
 ```json
@@ -163,14 +184,17 @@ The last line is always printed in text mode. No colour when stdout isn't a term
       "scheme": "http", "verdict": "browser-prompt-only", "reason": "",
       "checks": [
         {"id": "exposure", "result": "pass", "detail": "loopback only"},
-        {"id": "ws-origin", "result": "gap", "detail": "accepted a WebSocket from another site at /", "fix": "check Origin against an allowlist, or put an authenticating proxy in front"}
+        {"id": "host", "result": "unclear", "detail": "can't be judged: / already answers with an error or a login"},
+        {"id": "http-origin", "result": "pass", "detail": "other sites can't read replies"},
+        {"id": "ws-origin", "result": "gap", "detail": "accepted a WebSocket from another site at /", "fix": "check Origin against an allowlist, or put an authenticating proxy in front"},
+        {"id": "ws-rebind", "result": "gap", "detail": "accepted a WebSocket under another site's name at /", "fix": "reject unknown Host headers, and check Origin against an allowlist"}
       ],
       "notes": []
     }
   ]
 }
 ```
-`result` is one of `pass`, `gap`, `unclear`, `none-found`. Unknown process: `"process": "", "pid": 0`. Renaming or removing a field means a new `schema` number.
+`result` is one of `pass`, `gap`, `unclear`, `none-found`. Only gaps have a `fix`. Not HTTP: `"scheme": ""`. Unknown process: `"process": "", "pid": 0`. Renaming or removing a field means a new `schema` number.
 
 ## 7. Limits
 | Limit | Value |

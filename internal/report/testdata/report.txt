@@ -1,0 +1,30 @@
+PORT   PROCESS      ADDRESS    VERDICT
+8000   python3      0.0.0.0    Open to your network
+       exposure     gap: listens on 0.0.0.0, reachable from your network unless a firewall blocks it
+       fix          bind to 127.0.0.1
+       host         gap: answered a request for another site's name
+       fix          reject unknown Host headers
+       http-origin  pass: other sites can't read replies
+       ws-origin    none-found: no WebSocket found on 5 common paths
+       ws-rebind    none-found: no WebSocket found on 5 common paths
+       note         answers at / without a login. That is fine for a public page, not for an API
+5432   unknown      127.0.0.1  Not checked
+       exposure     pass: loopback only
+       not checked  skipped, this port is normally PostgreSQL
+9090   soloist      127.0.0.1  Only the browser's prompt protects this
+       exposure     pass: loopback only
+       host         unclear: can't be judged: / already answers with an error or a login
+       http-origin  pass: other sites can't read replies
+       ws-origin    gap: accepted a WebSocket from another site at /
+       fix          check Origin against an allowlist, or put an authenticating proxy in front
+       ws-rebind    gap: accepted a WebSocket under another site's name at /
+       fix          reject unknown Host headers, and check Origin against an allowlist
+5173   node         ::1        No gap found
+       exposure     pass: loopback only
+       host         pass: refused a request for another site's name
+       http-origin  pass: other sites can't read replies
+       ws-origin    none-found: no WebSocket found on 5 common paths
+       ws-rebind    none-found: no WebSocket found on 5 common paths
+
+4 services: 1 open to your network, 1 not checked, 1 behind the browser prompt only, 1 with no gap found.
+"No gap found" is not proof of safety: localdoor tests / and common WebSocket paths only.

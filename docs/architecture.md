@@ -9,7 +9,7 @@
                                         ▼
                                    probe.Run() ─► []Report        (all network traffic is here)
                                         ▼
-                                   report.Verdict() ─► text or JSON  (pure functions)
+                                   report.Text() or JSON(), ExitCode()  (no network, no /proc)
 ```
 
 ## 2. Layout
@@ -54,7 +54,7 @@ The one place that opens connections, so the one place to audit.
 ## 5. Tests
 - `listen`: parse saved `/proc/net/tcp` text (IPv4, IPv6, IPv4-mapped, `::`). No live `/proc` in unit tests, plus one smoke test that finds a listener the test opened itself.
 - `probe`: every row of `spec.md` §8 against `testsrv`. Each strict server records the requests it got, so a test can assert that only `GET` and `OPTIONS` arrived.
-- `report`: verdict table tests and golden files for text and JSON.
+- `report`: every row of `spec.md` §8 again, from server to verdict, and golden files for text and JSON that must match `spec.md` §6.
 - Test WebSocket servers do the handshake by hand, because libraries add `Origin` checks that hide the bug we test for.
 - Fuzz the `/proc` parser and the output cleaner for 30 s in CI.
 
