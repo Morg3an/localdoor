@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -30,6 +31,7 @@ func TestRunExitCodesAndStreams(t *testing.T) {
 		{"version goes to stdout", []string{"-version"}, 0, "v1.2.3\n", ""},
 		{"help succeeds", []string{"-h"}, 0, "", "-version"},
 		{"unknown flag is a usage error", []string{"-nope"}, 2, "", "-nope"},
+		{"unknown flag is quoted", []string{"-\x1b[31mx"}, 2, "", `-\x1b[31mx`},
 		{"help shows the JSON flag", []string{"-h"}, 0, "", "-json"},
 		{"help shows the port argument", []string{"-h"}, 0, "", "[port ...]"},
 		{"host is a usage error", []string{"localhost"}, 2, "", "not a port"},
@@ -37,6 +39,21 @@ func TestRunExitCodesAndStreams(t *testing.T) {
 		{"URL is a usage error", []string{"80", "http://localhost:80"}, 2, "", "not a port"},
 		{"port 0 is a usage error", []string{"0"}, 2, "", "not a port"},
 		{"port 65536 is a usage error", []string{"65536"}, 2, "", "not a port"},
+		{"version command", []string{"version"}, 0, "v1.2.3\n", ""},
+		{"version takes no argument", []string{"version", "x"}, 2, "", "usage:"},
+		{"version has no JSON", []string{"version", "-json"}, 2, "", "-json"},
+		{"help lists the commands", []string{"-h"}, 0, "", "localdoor explain <check>"},
+		{"help after a command", []string{"list", "-h"}, 0, "", "-json"},
+		{"unknown command", []string{"lsit"}, 2, "", "\"lsit\" is not a port from 1 to 65535, see localdoor -h"},
+		{"command after a flag", []string{"-json", "list"}, 2, "", "not a port"},
+		{"list refuses a host", []string{"list", "localhost"}, 2, "", "not a port"},
+		{"list has no version flag", []string{"list", "-version"}, 2, "", "-version"},
+		{"checks takes no argument", []string{"checks", "host"}, 2, "", "usage:"},
+		{"checks has no JSON", []string{"checks", "-json"}, 2, "", "-json"},
+		{"explain has no JSON", []string{"explain", "-json", "host"}, 2, "", "-json"},
+		{"explain needs a check", []string{"explain"}, 2, "", "usage:"},
+		{"explain takes one check", []string{"explain", "host", "ws-origin"}, 2, "", "usage:"},
+		{"explain refuses an unknown check", []string{"explain", "hots"}, 2, "", "\"hots\""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -51,8 +68,8 @@ func TestRunExitCodesAndStreams(t *testing.T) {
 			if stdout.String() != tt.stdout {
 				t.Errorf("stdout %q, want %q", stdout.String(), tt.stdout)
 			}
-			if got := stderr.String(); !strings.Contains(got, tt.stderrPart) || (tt.stderrPart == "" && got != "") {
-				t.Errorf("stderr %q, want it to contain %q", got, tt.stderrPart)
+			if got := stderr.String(); !strings.Contains(got, tt.stderrPart) || (tt.stderrPart == "" && got != "") || strings.Contains(got, "\x1b") {
+				t.Errorf("stderr %q, want it to contain %q and no escape byte", got, tt.stderrPart)
 			}
 		})
 	}
@@ -128,6 +145,62 @@ func TestRunFailsWithoutAListenerTable(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	if code := run(nil, list, &stdout, &stderr); code != 2 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "no table") {
 		t.Errorf("exit code %d, stdout %q, stderr %q, want 2 and the reason", code, stdout.String(), stderr.String())
+	}
+}
+
+func TestListOpensNoConnection(t *testing.T) {
+	hangUp := func(net.Conn) {}
+	srv := testsrv.Raw(t, hangUp)
+	port := strconv.Itoa(int(srv.Listener.Port))
+	other := testsrv.Raw(t, hangUp).Listener // ours too, in case list ever dials
+	list := func() ([]listen.Listener, error) { return []listen.Listener{srv.Listener, other}, nil }
+	for _, tt := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"list"}, "\n2 listeners. "},
+		{[]string{"list", port}, "\n1 listener. "},
+		{[]string{"list", "-json"}, `"port": ` + strconv.Itoa(int(other.Port))},
+		{[]string{"list", "-json", port}, `"port": ` + port},
+	} {
+		var stdout, stderr bytes.Buffer
+		if code := run(tt.args, list, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), tt.want) || stderr.Len() != 0 {
+			t.Errorf("%v: exit code %d, stderr %q, want 0 and %q in\n%s", tt.args, code, stderr.String(), tt.want, stdout.String())
+		}
+	}
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"list", "1"}, list, &stdout, &stderr); code != 2 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "nothing listens on port 1,") {
+		t.Errorf("missing port: exit code %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
+	}
+
+	// Connections are accepted in order, so any from list would be counted before those of a scan.
+	untouched := testsrv.Raw(t, hangUp)
+	for _, s := range []*testsrv.Server{srv, untouched} {
+		if code := scan([]listen.Listener{s.Listener}, false, &stdout, &stderr); code != 0 {
+			t.Errorf("scan: exit code %d, want 0", code)
+		}
+	}
+	if got, want := srv.Conns(), untouched.Conns(); got != want || want == 0 {
+		t.Errorf("%d connections after list and a scan, want %d as after a scan alone", got, want)
+	}
+}
+
+func TestChecksAndExplainPrintWithoutListeners(t *testing.T) {
+	list := func() ([]listen.Listener, error) {
+		t.Error("looked for listeners")
+		return nil, nil
+	}
+	for want, args := range map[string][]string{"ws-rebind ": {"checks"}, "ws-rebind: ": {"explain", "ws-rebind"}} {
+		var stdout, stderr bytes.Buffer
+		if code := run(args, list, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), want) || stderr.Len() != 0 {
+			t.Errorf("%v: exit code %d, stdout %q, stderr %q", args, code, stdout.String(), stderr.String())
+		}
+	}
+	for _, args := range [][]string{{"checks"}, {"explain", "host"}, {"version"}, {"-version"}} {
+		var stderr bytes.Buffer
+		if code := run(args, list, broken{}, &stderr); code != 2 || !strings.Contains(stderr.String(), "disk full") {
+			t.Errorf("%v: exit code %d and %q, want 2 and the reason", args, code, stderr.String())
+		}
 	}
 }
 

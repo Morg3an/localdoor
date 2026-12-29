@@ -25,46 +25,86 @@ func main() {
 	os.Exit(run(os.Args[1:], listen.All, os.Stdout, os.Stderr))
 }
 
+const usage = `usage: localdoor [flags] [port ...]        check the listeners
+       localdoor list [-json] [port ...]   list them, send nothing
+       localdoor checks                    list the checks
+       localdoor explain <check>           what a check tests and how to fix a gap
+       localdoor version                   print the version`
+
 // run returns the exit code from docs/spec.md §2. Tests pass their own list, so they never reach real services.
 func run(args []string, list func() ([]listen.Listener, error), stdout, stderr io.Writer) int {
+	command := "" // a scan
+	if len(args) > 0 && slices.Contains([]string{"list", "checks", "explain", "version"}, args[0]) {
+		command, args = args[0], args[1:]
+	}
 	flags := flag.NewFlagSet("localdoor", flag.ContinueOnError)
-	flags.SetOutput(stderr)
+	flags.SetOutput(io.Discard) // its errors repeat an unknown flag with any control characters
 	flags.Usage = func() {
-		_, _ = fmt.Fprintln(stderr, "usage: localdoor [flags] [port ...]")
+		flags.SetOutput(stderr)
+		_, _ = fmt.Fprintln(stderr, usage)
 		flags.PrintDefaults()
 	}
-	asJSON := flags.Bool("json", false, "machine-readable output")
-	showVersion := flags.Bool("version", false, "print the version and exit")
+	var asJSON, showVersion bool
+	if command == "" || command == "list" {
+		flags.BoolVar(&asJSON, "json", false, "machine-readable output")
+	}
+	if command == "" {
+		flags.BoolVar(&showVersion, "version", false, "print the version and exit")
+	}
 	if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
 		return 0
 	} else if err != nil {
+		_, _ = fmt.Fprintf(stderr, "localdoor: %q\n", err)
 		return 2
 	}
-	if *showVersion {
-		if _, err := fmt.Fprintln(stdout, version()); err != nil {
-			return 2
+
+	var err error
+	switch words := flags.NArg(); {
+	case showVersion, command == "version" && words == 0:
+		_, err = fmt.Fprintln(stdout, version())
+	case command == "checks" && words == 0:
+		err = report.Checks(stdout)
+	case command == "explain" && words == 1:
+		err = report.Explain(stdout, flags.Arg(0))
+	case command == "" || command == "list":
+		var found []listen.Listener
+		if found, err = find(flags.Args(), list); err != nil {
+			break
 		}
-		return 0
+		if command == "" {
+			return scan(found, asJSON, stdout, stderr)
+		}
+		if asJSON {
+			err = report.ListJSON(stdout, found, version())
+		} else {
+			err = report.List(stdout, found)
+		}
+	default:
+		flags.Usage()
+		return 2
 	}
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "localdoor:", err)
+		return 2
+	}
+	return 0
+}
+
+// find returns the listeners on the ports in args, or all of them.
+func find(args []string, list func() ([]listen.Listener, error)) ([]listen.Listener, error) {
 	var ports []uint16
-	for _, arg := range flags.Args() {
+	for _, arg := range args {
 		port, err := strconv.ParseUint(arg, 10, 16)
 		if err != nil || port == 0 {
-			_, _ = fmt.Fprintf(stderr, "localdoor: %q is not a port from 1 to 65535\n", arg)
-			return 2
+			return nil, fmt.Errorf("%q is not a port from 1 to 65535, see localdoor -h", arg)
 		}
 		ports = append(ports, uint16(port))
 	}
 	listeners, err := list()
 	if err != nil {
-		_, _ = fmt.Fprintln(stderr, "localdoor:", err)
-		return 2
+		return nil, err
 	}
-	if listeners, err = pick(listeners, ports); err != nil {
-		_, _ = fmt.Fprintln(stderr, "localdoor:", err)
-		return 2
-	}
-	return scan(listeners, *asJSON, stdout, stderr)
+	return pick(listeners, ports)
 }
 
 // scan checks the listeners, prints the report and returns the exit code.
