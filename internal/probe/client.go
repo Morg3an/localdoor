@@ -21,7 +21,10 @@ const (
 	maxReply       = 64 << 10
 )
 
-var errConnect = errors.New("could not connect")
+var (
+	errConnect   = errors.New("could not connect")
+	errHandshake = errors.New("TLS handshake failed")
+)
 
 // client sends single requests to one listener. It is the only code that dials.
 // It writes to the connection itself instead of using http.Client, so there are no
@@ -52,7 +55,11 @@ func (c *client) send(ctx context.Context, method, host string, header http.Head
 	}
 	if c.tls {
 		// Self-signed certificates are normal here, and we send nothing secret to our own machine.
-		conn = tls.Client(conn, &tls.Config{InsecureSkipVerify: true, ServerName: c.name, MinVersion: tls.VersionTLS12}) // #nosec G402 -- see above
+		secure := tls.Client(conn, &tls.Config{InsecureSkipVerify: true, ServerName: c.name, MinVersion: tls.VersionTLS12}) // #nosec G402 -- see above
+		if err := secure.HandshakeContext(ctx); err != nil {
+			return reply{}, fmt.Errorf("%w: %w", errHandshake, err)
+		}
+		conn = secure
 	}
 
 	h := header.Clone()
@@ -70,7 +77,10 @@ func (c *client) send(ctx context.Context, method, host string, header http.Head
 		if err != nil {
 			return reply{}, fmt.Errorf("read reply: %w", err)
 		}
-		if resp.StatusCode >= 200 || resp.StatusCode == http.StatusSwitchingProtocols {
+		if resp.StatusCode == http.StatusSwitchingProtocols { // we didn't ask to switch
+			return reply{}, errors.New("unexpected switch to another protocol")
+		}
+		if resp.StatusCode >= 200 {
 			return reply{resp.StatusCode, resp.Header}, nil
 		}
 	}

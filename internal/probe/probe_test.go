@@ -31,6 +31,18 @@ func raw(reply string) func(net.Conn) {
 	}
 }
 
+// plain400 answers plain HTTP with a 400 and a TLS handshake with the given bytes.
+func plain400(toTLS string) func(net.Conn) {
+	return func(c net.Conn) {
+		b := make([]byte, 4096)
+		if _, _ = c.Read(b); b[0] == 0x16 { // 0x16 starts a TLS handshake
+			_, _ = io.WriteString(c, toTLS)
+			return
+		}
+		_, _ = io.WriteString(c, "HTTP/1.1 400 Bad Request\r\n\r\n")
+	}
+}
+
 // The HTTP rows of docs/spec.md §8, plus edge cases of §4.
 func TestHTTPChecks(t *testing.T) {
 	const page = "HTTP/1.1 200 OK\r\n"
@@ -80,10 +92,12 @@ func TestHTTPChecks(t *testing.T) {
 		{"redirects to https without the port, strict HTTPS here", serveTLSRedirect("https://localhost/", testsrv.Strict), "https", Pass, Pass, ""},
 		{"redirects to a malformed https address, weak HTTPS here", serveTLSRedirect("https://localhost/%", testsrv.Weak), "https", Gap, Gap, ""},
 		{"redirects to HTTPS in capitals, strict HTTPS here", serveTLSRedirect("HTTPS://localhost/", testsrv.Strict), "https", Pass, Pass, ""},
-		{"HTTPS that needs the server name localhost", serveTLSNamed(onlyLocalhost, testsrv.Weak), "https", Gap, Gap, ""},
-		{"HTTPS that needs the server name localhost, Host allowlist", serveTLSNamed(onlyLocalhost, testsrv.ForeignHostGets(421)), "https", Pass, Unclear, "only to the name localhost"},
-		{"HTTPS that needs the server name localhost, 404 for other names", serveTLSNamed(onlyLocalhost, testsrv.OnlyLocalhost(404)), "https", Gap, Unclear, "only to the name localhost"},
+		{"HTTPS that needs the server name localhost", serveTLSNamed(onlyLocalhost, testsrv.Weak), "https", Unclear, Gap, "server name localhost"},
+		{"HTTPS that needs the server name localhost, Host allowlist", serveTLSNamed(onlyLocalhost, testsrv.ForeignHostGets(421)), "https", Unclear, Unclear, "only to the name localhost"},
+		{"HTTPS that needs the server name localhost, 404 for other names", serveTLSNamed(onlyLocalhost, testsrv.OnlyLocalhost(404)), "https", Unclear, Unclear, "only to the name localhost"},
 		{"HTTPS that refuses the server name localhost", serveTLSNamed(func(name string) bool { return name != "localhost" }, testsrv.Weak), "https", Gap, Gap, ""},
+		{"HTTPS that wants the same name in TLS and Host", serveTLS(testsrv.NameLikeTLS), "https", Gap, Pass, ""},
+		{"HTTPS that refuses the foreign server name", serveTLSNamed(func(name string) bool { return name != foreignHost }, status(200)), "https", Unclear, Pass, "no HTTP reply"},
 		{"redirects to https, but this port has no TLS", serve(func(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "https://"+r.Host, http.StatusFound)
 		}), "http", Gap, Pass, ""},
@@ -97,6 +111,17 @@ func TestHTTPChecks(t *testing.T) {
 		{"knows only the name localhost, refuses with 400", serve(testsrv.OnlyLocalhost(400)), "http", Unclear, Unclear, "only to the name localhost"},
 		{"knows only the name localhost, refuses with 403", serve(testsrv.OnlyLocalhost(403)), "http", Unclear, Unclear, "only to the name localhost"},
 		{"knows only the name localhost, refuses with 421", serve(testsrv.OnlyLocalhost(421)), "http", Unclear, Unclear, "only to the name localhost"},
+		{"knows only the name localhost, refuses with 404", serve(testsrv.OnlyLocalhost(404)), "http", Gap, Pass, ""}, // known false results
+		{"redirects foreign names to its own address, and / too", serve(testsrv.ToOwnAddress), "http", Gap, Pass, ""}, // known false positive
+		{"101 for a foreign Host", serveRaw(func(c net.Conn) {
+			b := make([]byte, 4096)
+			n, _ := c.Read(b)
+			if bytes.Contains(b[:n], []byte("Host: "+foreignHost)) {
+				_, _ = io.WriteString(c, "HTTP/1.1 101 Switching Protocols\r\n\r\n")
+				return
+			}
+			_, _ = io.WriteString(c, page+"\r\n")
+		}), "http", Unclear, Pass, "no HTTP reply"},
 		{"CORS on a 403", serve(weakWith(403)), "http", Unclear, Gap, "need no login"},
 		{"429 for everyone", serve(status(429)), "http", Unclear, Unclear, ""},
 		{"429 for a foreign Host", serve(testsrv.ForeignHostGets(429)), "http", Unclear, Pass, ""},
@@ -109,6 +134,7 @@ func TestHTTPChecks(t *testing.T) {
 		{"broken server", serve(status(500)), "http", Unclear, Unclear, ""},
 		{"same 404 for everyone", serve(status(404)), "http", Gap, Pass, ""},
 		{"400 on http, nothing on https", serveRaw(raw("HTTP/1.1 400 Bad Request\r\n\r\n")), "http", Unclear, Unclear, ""},
+		{"400 on http, a TLS warning and plain text on https", serveRaw(plain400("\x15\x03\x03\x00\x02\x01\x70HTTP/1.1 400 Bad Request\r\n\r\n")), "http", Unclear, Unclear, ""},
 		{"100 Continue before the reply", serveRaw(raw("HTTP/1.1 100 Continue\r\n\r\n" + page + "\r\n")), "http", Gap, Pass, ""},
 		{"endless body", serveRaw(func(c net.Conn) {
 			raw(page + "\r\n")(c)
@@ -213,6 +239,11 @@ func TestSkipsTheForeignNameIfTheFirstReplyCannotBeCompared(t *testing.T) {
 			}
 		}
 	}
+	s := testsrv.HTTPSNamed(t, func(name string) bool { return name == "localhost" }, testsrv.Weak)
+	run(t, s.Listener)
+	if n := len(s.Requests()); n != 3 {
+		t.Errorf("TLS needs the name localhost: %d requests, want 3, none with the foreign name", n)
+	}
 }
 
 func TestNotHTTPIsNotChecked(t *testing.T) {
@@ -244,16 +275,10 @@ func TestNotHTTPIsNotChecked(t *testing.T) {
 		{"speaks first", func(c net.Conn) { _, _ = io.WriteString(c, "220 hi\r\n"); forever(c) }, "not HTTP", 2},
 		{"escape codes in a header", raw("HTTP/1.1 200 OK\r\nServer: \x1b]0;x\x07\r\n\r\n"), "not HTTP", 2},
 		{"hangs up", func(net.Conn) {}, "not HTTP", 2},
-		{"400 on http, always a TLS alert", answers("HTTP/1.1 400 Bad Request\r\n\r\n", alert), "not HTTP", 3},
+		{"101 to everything", raw("HTTP/1.1 101 Switching Protocols\r\nUpgrade: x\r\nConnection: Upgrade\r\n\r\n"), "not HTTP", 2},
+		{"400 on http, always a TLS alert", plain400(alert), "not HTTP", 3},
 		{"400 on http, a TLS alert, then plain text", answers("HTTP/1.1 400 Bad Request\r\n\r\n", alert, "HTTP/1.1 200 OK\r\n\r\n"), "not HTTP", 3},
-		{"400 on http, a bad record during the TLS handshake", func(c net.Conn) {
-			b := make([]byte, 4096)
-			if _, _ = c.Read(b); b[0] == 0x16 { // 0x16 starts a TLS handshake
-				_, _ = c.Write([]byte{0x80, 3, 3, 0, 4, 'a', 'b', 'c', 'd'})
-				return
-			}
-			_, _ = io.WriteString(c, "HTTP/1.1 400 Bad Request\r\n\r\n")
-		}, "not HTTP", 2},
+		{"400 on http, a bad record during the TLS handshake", plain400("\x80\x03\x03\x00\x04abcd"), "not HTTP", 2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -299,6 +324,20 @@ func TestHTTPSWithoutAReplyIsNotChecked(t *testing.T) {
 				t.Errorf("got %+v, want %s, exposure only", r, tt.reason)
 			}
 		})
+	}
+}
+
+// With TLS 1.3 the client's side of the handshake is done, and the request sent, before the server refuses.
+func TestTriesTLSAgainOnlyIfTheHandshakeIsRefused(t *testing.T) {
+	for version, want := range map[uint16]int32{tls.VersionTLS12: 2, tls.VersionTLS13: 1} {
+		var tries atomic.Int32
+		s := testsrv.HTTPSWith(t, &tls.Config{
+			ClientAuth: tls.RequireAnyClientCert, MinVersion: version, MaxVersion: version,
+			GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) { tries.Add(1); return nil, nil },
+		}, testsrv.Weak)
+		if r := run(t, s.Listener)[0]; r.Reason != "not HTTP" || tries.Load() != want {
+			t.Errorf("%s: %d tries with TLS, reason %q, want %d, not HTTP", tls.VersionName(version), tries.Load(), r.Reason, want)
+		}
 	}
 }
 

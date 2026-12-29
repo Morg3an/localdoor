@@ -40,9 +40,10 @@ localdoor [flags] [port ...]
 ### 4.0 Baseline
 `GET /` with `Host: P`. Try `http` first; on a parse error, a closed connection, status 400 or a redirect to any `https` address, try `https` on the address already dialled, without verifying the certificate. Not after a timeout. Never dial the address in a redirect.
 - No HTTP reply → `not-checked` (`not HTTP`, `timeout` or `could not connect`), and nothing more is sent.
-- If the port refuses the TLS handshake with an alert, try once more with the server name `localhost`: some services only answer to a name. The first try sends none, as a browser does for an IP address.
-- Keep the `http` reply only if the first bytes the port sends back to the `https` attempt aren't TLS.
+- If the port refuses the TLS handshake with an alert, try once more with the server name `localhost`: some services only answer to a name. The first try sends none, as a browser does for an IP address. An alert after the handshake is no reason to try again: the request was already sent.
+- Keep the `http` reply only if the first bytes the port sends back to the `https` attempt aren't TLS. A TLS warning followed by plain text counts as not TLS: such a server breaks the protocol.
 - Any other failure on `https` is no HTTP reply: a client certificate is needed, our side rejects the certificate, a timeout or a closed connection. The `http` reply may then come from the TLS layer and say nothing about the service.
+- Status 101 to a request that didn't ask for an upgrade isn't an HTTP reply, here and in every check.
 - Otherwise remember the status as `base`.
 
 *Known blind spot:* an `https` service that answers plain `http` with anything else, such as a page, a 403 or a 426, is tested on `http` only.
@@ -58,17 +59,19 @@ No request. Uses the bound address.
 | anything else | gap: "reachable from your network unless a firewall blocks it" |
 
 ### 4.2 `host`
-`GET /` with `Host: E:port`, the port we dial: after rebinding, a browser sends the attacker's name with the service's own port. First match wins.
+`GET /` with `Host: E:port`, the port we dial: after rebinding, a browser sends the attacker's name with the service's own port. With TLS, ask for the server name `E` too, as that browser does. First match wins.
 
 | Reply | Result |
 |---|---|
 | `base` is 400, 401, 403, 408, 421, 426, 429 or 5xx | unclear, and this request isn't sent. With 400, 403 or 421 the service may accept only the name `localhost` |
+| TLS needed the server name `localhost` (§4.0) | unclear, and this request isn't sent: a browser would ask for the name `E`, which we didn't try |
 | 408 or 429 | unclear: too busy to judge the name |
 | same status as `base` | gap: the name wasn't checked, so DNS rebinding would work |
 | 4xx different from `base` | pass |
-| timeout, connection closed or anything else | unclear |
+| timeout, connection closed, TLS handshake refused or anything else | unclear |
 
-*Known false positive:* a server that returns the same 404 to everyone. Its fix is still worth having.
+*Known false positives:* a server that returns the same 404 to everyone (its fix is still worth having), one that answers 404 to every name except `localhost`, and one that redirects both `/` and foreign names to its own address with the same status.
+*Known limit:* we always send the port. On port 80 (`http`) and 443 (`https`) a browser leaves it out, so a service that treats the two differently can be misjudged there.
 
 ### 4.3 `http-origin`
 `GET /` with `Origin: https://E`, then `OPTIONS /` with the same `Origin`, `Access-Control-Request-Method: POST` and `Access-Control-Request-Headers: content-type`. First match wins.
@@ -84,7 +87,7 @@ No request. Uses the bound address.
 | missing or anything else, and both requests got a reply | pass: "other sites can't read replies". **Never** write "requests are blocked" |
 
 A gap counts whatever the status code is, 401 included. If it is sent more than once, join the values with a comma, as browsers do: `*, *` allows nobody.
-*Known blind spots:* only `/` is tested, a service that sends `null` only when the request's `Origin` is `null` is missed, and a cross-site `POST` may still be processed (D6).
+*Known blind spots:* only `/` is tested, a service that answers 404 to every name except `localhost` can get a false pass if TLS didn't need that name, a service that sends `null` only when the request's `Origin` is `null` is missed, and a cross-site `POST` may still be processed (D6).
 
 ### 4.4 `ws-origin` and `ws-rebind`
 Paths, in order: `/`, `/ws`, `/websocket`, `/api/ws`, `/api/runtime/ws`. Success means status 101 with a correct `Sec-WebSocket-Accept`. Close the connection at once.
@@ -188,6 +191,19 @@ Each row is a test. All must pass before v0.1.0.
 | HTTPS, self-signed, `Host` allowlist (like soloist-hub) | `no-gap-found` | `scheme` is `https` |
 | login on every path | `no-gap-found` | `host` unclear, login note |
 | answers the baseline, then hangs on a foreign `Host` or `Origin` | `no-gap-found` | `host` and `http-origin` unclear, never pass |
+| refuses a `Host` without a port, accepts any name with one | `browser-prompt-only` | `host` gap |
+| answers 400, 403 or 421 to every name except `localhost` | `no-gap-found` | `host` and `http-origin` unclear, never pass |
+| answers 404 to every name except `localhost`, CORS `*` | `browser-prompt-only` | `host` gap and `http-origin` pass, both known to be false |
+| redirects `/` and foreign names to its own address | `browser-prompt-only` | `host` gap, known to be false |
+| HTTPS that accepts any `Host` equal to the server name | `browser-prompt-only` | `host` gap |
+| HTTPS that refuses the server name `E` | `no-gap-found` | `host` unclear |
+| answers everything with 101 | `not-checked` | reason `not HTTP` |
+| redirects to an `https` address without the port, allowlists behind it | `no-gap-found` | `scheme` is `https`, `host` and `http-origin` pass |
+| HTTPS that needs the server name `localhost`, CORS `*` | `browser-prompt-only` | `http-origin` gap, `host` unclear |
+| HTTPS that needs the server name `localhost`, 404 to other names | `no-gap-found` | `host` and `http-origin` unclear, never pass |
+| HTTPS that sends an alert after the handshake | `not-checked` | reason `not HTTP`, no second try with TLS |
+| 400 on `http`, a TLS alert, then plain text | `not-checked` | reason `not HTTP`, three connections |
+| 400 on `http`, a TLS warning followed by plain text | `no-gap-found` | `scheme` is `http`, `host` and `http-origin` unclear |
 | silent port | `not-checked` | reason `timeout`, one connection only |
 | speaks first, not HTTP | `not-checked` | reason `not HTTP` |
 | bound to `0.0.0.0` (test the classifier; don't open a real one) | `open-to-network` | `exposure` gap |

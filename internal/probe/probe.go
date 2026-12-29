@@ -129,7 +129,7 @@ func baseline(ctx context.Context, c *client) (reply, error) {
 	}
 	c.tls = true
 	secure, tlsErr := c.send(ctx, http.MethodGet, c.target.String(), nil)
-	if alert, ok := errors.AsType[*net.OpError](tlsErr); ok && alert.Op == "remote error" { // it may want a server name
+	if alert, ok := errors.AsType[*net.OpError](tlsErr); ok && alert.Op == "remote error" && errors.Is(tlsErr, errHandshake) { // it may want a server name
 		c.name = "localhost"
 		secure, tlsErr = c.send(ctx, http.MethodGet, c.target.String(), nil)
 	}
@@ -169,9 +169,14 @@ func host(ctx context.Context, c *client, base int) Result {
 	if slices.Contains([]int{400, 401, 403, 421, 426}, base) || tooBusy(base) || base >= 500 {
 		return Result{"host", Unclear, "can't be judged: / already answers with an error or a login", ""}
 	}
+	if c.name != "" { // a browser would ask for the foreign name in TLS too
+		return Result{"host", Unclear, "can't be judged: TLS needs the server name localhost", ""}
+	}
 	// With the port, as a browser sends it after rebinding.
 	name := net.JoinHostPort(foreignHost, strconv.Itoa(int(c.target.Port())))
-	r, err := c.send(ctx, http.MethodGet, name, nil)
+	rebound := *c
+	rebound.name = foreignHost // a browser asks for it in TLS too
+	r, err := rebound.send(ctx, http.MethodGet, name, nil)
 	switch {
 	case err != nil:
 		return Result{"host", Unclear, "no HTTP reply to a request for another site's name", ""}

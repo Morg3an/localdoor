@@ -205,6 +205,20 @@ func OnlyLocalhost(status int) http.HandlerFunc {
 	}
 }
 
+// NameLikeTLS accepts any name in Host, but only if the client asked for the same name in TLS.
+func NameLikeTLS(w http.ResponseWriter, r *http.Request) {
+	name, _, _ := net.SplitHostPort(r.Host)
+	if _, err := netip.ParseAddr(name); err != nil && name != r.TLS.ServerName {
+		w.WriteHeader(http.StatusMisdirectedRequest)
+	}
+}
+
+// ToOwnAddress redirects /, and every page asked for under another name, to its own address.
+func ToOwnAddress(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Location", "http://"+own(r)+"/app/")
+	w.WriteHeader(http.StatusFound)
+}
+
 // Status answers everything with the given status.
 func Status(code int) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(code) }
