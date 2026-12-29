@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -100,8 +101,10 @@ func TestAcceptanceTable(t *testing.T) {
 		{"speaks first", func(t testing.TB) *testsrv.Server {
 			return testsrv.Raw(t, func(c net.Conn) { _, _ = io.WriteString(c, "220 hi\r\n"); _, _ = io.Copy(io.Discard, c) })
 		}, unchecked, "not checked not HTTP", 0},
-		{"bound to 0.0.0.0", func(testing.TB) *testsrv.Server {
-			return &testsrv.Server{Listener: listen.Listener{Addr: at("0.0.0.0", 0, "", 0).Addr, Port: 22}} // a skipped port: nothing is dialled
+		{"bound to 0.0.0.0", func(t testing.TB) *testsrv.Server {
+			s := testsrv.HTTP(t, testsrv.Strict)
+			s.Listener.Addr = netip.IPv4Unspecified() // only the label: the server still listens on 127.0.0.1
+			return s
 		}, open, "exposure gap: listens on 0.0.0.0", 0},
 		{"escape codes in a header", raw(page + "Access-Control-Allow-Origin: \x1b]0;x\x07\r\n\r\n"), unchecked, "", 0},
 		{"C1 escape codes in a header", raw(page + "Access-Control-Allow-Origin: \u009b31m\r\n\r\n"), prompt, "", 0},
