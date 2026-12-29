@@ -10,11 +10,18 @@ BLOCK = ["git add .", "git commit -m 'x'", "git push", "git -C . push origin mai
          "git checkout -- a.go", "git restore a.go", "git branch new", "git diff --output=x", "echo hi\ngit commit -m x",
          "git \\\ncommit", "(git push)", "gh pr create", "gh api repos/x/y -X POST", "gh release create v1", "git commit -m 'unclosed",
          "if true; then git push; fi", "git"" ""push",
-         "sudo -u me gh pr create", "timeout -s KILL 5 git bisect start", "find . -exec gh pr create \\;"]
+         "sudo -u me gh pr create", "timeout -s KILL 5 git bisect start", "find . -exec gh pr create \\;",
+         "git -c diff.external=x diff", "git -C . -c core.fsmonitor=x status", "git --config-env=diff.external=X diff",
+         "git --config-env diff.external=X diff", "git grep -Ox y", "git grep -nOx y", "git grep -O y",
+         "git grep --open-files-in-pager=x y", "git grep --open y",
+         "GIT_EXTERNAL_DIFF=./x.sh git diff", "env A=1 GIT_PAGER=x git log", "export A=1 GIT_SSH=x; git diff",
+         "true && GIT_EXTERNAL_DIFF=x make check"]
 ALLOW = ["git status", "git -C . diff", "git log --oneline -5", "git show HEAD:a.go", "git --no-pager diff --stat",
          "make check", "go test ./...", "grep -rn 'git commit' docs", "grep git AGENTS.md", "cat .gitignore",
          "gh pr view 3", "gh pr checks", "ls && git status", "rg 'git push' AGENTS.md", "git diff | head", "echo done",
-         "git for-each-ref", "timeout 60 grep -rn git docs", "find . -name git -type d"]
+         "git for-each-ref", "timeout 60 grep -rn git docs", "find . -name git -type d",
+         "git grep -n TODO", "git grep -eTODO", "git grep -e x --or -e y", "git diff -Oorder", "git log -c -1", "grep git -c AGENTS.md",
+         "rg GIT_PAGER= docs", "A=1 git diff", "export A=1; git diff"]
 bad = [f"should block: {c!r}" for c in BLOCK if not problem(c)] + [f"should allow: {c!r} ({problem(c)})" for c in ALLOW if problem(c)]
 print("\n".join(bad) or f"ok: {len(BLOCK)} blocked, {len(ALLOW)} allowed")
 raise SystemExit(bool(bad))
