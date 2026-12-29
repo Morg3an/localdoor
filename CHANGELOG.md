@@ -1,0 +1,12 @@
+# Changelog
+
+## v0.1.0
+First release, for Linux on x86_64 and arm64.
+
+- `localdoor` lists the TCP services listening on this machine, checks the ones that speak HTTP with a few harmless requests, and gives one verdict per service with the reason and a fix.
+- Five checks: `exposure`, `host`, `http-origin`, `ws-origin` and `ws-rebind`.
+- `-json` for a machine-readable report. The exit code is 1 when there is a gap.
+- `list` shows the listeners without sending anything. `checks` and `explain` say what is tested and how to fix a gap.
+- Signed tarballs with checksums, an SBOM and build provenance.
+
+Known limits: only `/` and five common WebSocket paths are tested, and the web checks have blind spots, listed in `docs/spec.md` §4.
