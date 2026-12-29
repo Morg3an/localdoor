@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/Morg3an/localdoor/internal/listen"
 	"github.com/Morg3an/localdoor/internal/probe"
 )
 
@@ -118,11 +119,24 @@ type jsonCheck struct {
 	Fix    string `json:"fix,omitempty"`
 }
 
+type jsonSocket struct {
+	Address string `json:"address"`
+	Port    uint16 `json:"port"`
+	Process string `json:"process"`
+	PID     int    `json:"pid"`
+}
+
+// socket leaves out the PID if the name has nothing to print: that process counts as unknown.
+func socket(l listen.Listener) jsonSocket {
+	s := jsonSocket{l.Addr.String(), l.Port, clean(l.Process), l.PID}
+	if s.Process == "" {
+		s.PID = 0
+	}
+	return s
+}
+
 type jsonListener struct {
-	Address string      `json:"address"`
-	Port    uint16      `json:"port"`
-	Process string      `json:"process"`
-	PID     int         `json:"pid"`
+	jsonSocket
 	Scheme  string      `json:"scheme"`
 	Verdict string      `json:"verdict"`
 	Reason  string      `json:"reason"`
@@ -135,7 +149,7 @@ func JSON(w io.Writer, reports []probe.Report, version string) error {
 	listeners := []jsonListener{} // never null, like checks and notes
 	for _, r := range sorted(reports) {
 		l := jsonListener{
-			r.Listener.Addr.String(), r.Listener.Port, clean(r.Listener.Process), r.Listener.PID,
+			socket(r.Listener),
 			r.Scheme, verdicts[verdict(r)].id, clean(r.Reason),
 			[]jsonCheck{},
 			[]string{},
@@ -148,12 +162,16 @@ func JSON(w io.Writer, reports []probe.Report, version string) error {
 		}
 		listeners = append(listeners, l)
 	}
+	return encode(w, version, listeners)
+}
+
+func encode(w io.Writer, version string, listeners any) error {
 	e := json.NewEncoder(w)
 	e.SetIndent("", "  ")
 	return e.Encode(struct {
-		Schema    int            `json:"schema"`
-		Version   string         `json:"version"`
-		Listeners []jsonListener `json:"listeners"`
+		Schema    int    `json:"schema"`
+		Version   string `json:"version"`
+		Listeners any    `json:"listeners"`
 	}{1, version, listeners})
 }
 

@@ -1,6 +1,6 @@
 # localdoor: Specification (v0.1.0)
 
-Status: agreed 2026-12-22 (decisions D1 to D14) and 2026-12-29 (D15). This file is the contract. Code, tests and README follow it, not the other way round.
+Status: agreed 2026-12-22 (decisions D1 to D14) and 2026-12-29 (D15 and D16). This file is the contract. Code, tests and README follow it, not the other way round.
 
 ## 1. What it does
 Lists TCP listeners on this Linux machine, probes the ones that speak HTTP, and prints one verdict per listener with the reason and a fix.
@@ -13,16 +13,25 @@ localdoor [flags] [port ...]
   -json      machine-readable output
   -version   print the version and exit
   -h         help
+
+localdoor list [-json] [port ...]   list the listeners, send nothing
+localdoor checks                    list the checks
+localdoor explain <check>           what a check tests, what a gap means and how to fix it
+localdoor version                   same as -version
 ```
+- A command is the first argument, and its flags come after it. Without a command, localdoor scans.
+- `list` treats ports as below. Its exit code 0 only means "listed": nothing was checked.
+- Only the scan and `list` read the listener table, and only the scan opens connections.
+- An unknown command or check, a flag the command doesn't have, or a missing or extra argument is a usage error.
 - No ports: check every listener. With ports: only those.
 - An argument that isn't a port from 1 to 65535 is a usage error, and so is anything that looks like a host or URL.
 - A requested port with no listener is an error on stderr and exit code 2. Nothing is scanned then, not even the other ports.
 
 | Exit code | Meaning |
 |---|---|
-| 0 | finished, no gap found (some listeners may be "not checked", or there are none) |
-| 1 | finished, at least one listener is `open-to-network` or `browser-prompt-only` |
-| 2 | usage error, or the scan couldn't run |
+| 0 | scan finished, no gap found (some listeners may be "not checked", or there are none), or another command did its job |
+| 1 | scan finished, at least one listener is `open-to-network` or `browser-prompt-only` |
+| 2 | usage error, or the scan or command couldn't finish |
 
 ## 3. Finding listeners
 - Read `/proc/net/tcp` and `/proc/net/tcp6`, state `0A`.
@@ -194,7 +203,51 @@ PORT   PROCESS      ADDRESS    VERDICT
   ]
 }
 ```
-`result` is one of `pass`, `gap`, `unclear`, `none-found`. Only gaps have a `fix`. Not HTTP: `"scheme": ""`. Unknown process: `"process": "", "pid": 0`. Renaming or removing a field means a new `schema` number.
+`result` is one of `pass`, `gap`, `unclear`, `none-found`. Only gaps have a `fix`. Not HTTP: `"scheme": ""`. Unknown process, or one whose name has no printable character: `"process": "", "pid": 0`. Renaming or removing a field means a new `schema` number.
+
+### `list`
+Sorted by port, then address.
+```
+PORT  PROCESS  ADDRESS
+5173  node     ::1
+5432  unknown  127.0.0.1
+8000  python3  0.0.0.0
+9090  soloist  127.0.0.1
+
+4 listeners. No request was sent, so nothing was checked.
+```
+
+### `list -json`
+A format of its own, with its own `schema` number. No verdict, because nothing was checked.
+```json
+{
+  "schema": 1,
+  "version": "v0.1.0",
+  "listeners": [
+    {"address": "127.0.0.1", "port": 9090, "process": "soloist", "pid": 4121}
+  ]
+}
+```
+
+### `checks`
+```
+exposure     can other machines reach it?
+host         does it answer to another site's name?
+http-origin  can another site read its replies?
+ws-origin    can another site open a WebSocket to it?
+ws-rebind    can another site open a WebSocket to it with DNS rebinding?
+```
+
+### `explain`
+One block per check. `fix` is the same text as in the report.
+```
+ws-rebind: can another site open a WebSocket to it with DNS rebinding?
+
+test  asks for a WebSocket on 5 common paths, with another site's name as both Host and Origin
+gap   a site that points its own name at your machine can talk to the service through a WebSocket. Comparing Origin with Host doesn't stop this, because they match
+fix   reject unknown Host headers, and check Origin against an allowlist
+pass  the WebSocket that was found refused another site's name. Other paths weren't tested
+```
 
 ## 7. Limits
 | Limit | Value |
@@ -240,3 +293,12 @@ Each row is a test. All must pass before v0.1.0.
 | bound to `0.0.0.0` (test the classifier; don't open a real one) | `open-to-network` | `exposure` gap |
 | header value with terminal escape codes | any | no escape byte in the output |
 | endless body | any | finishes inside the limits |
+
+| Command | Must show |
+|---|---|
+| `list`, `list -json`, with and without a port | the listeners, exit code 0, and no connection opened |
+| `list` with a port that has no listener | an error, exit code 2, nothing on stdout |
+| `checks` | every check a scan runs, in the same order |
+| `explain` with each check | the same fix as the report |
+| `version` | the same as `-version` |
+| unknown command or check, a host name, a wrong flag, a missing or extra argument | an error, exit code 2, and no listener table read |

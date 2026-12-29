@@ -4,7 +4,7 @@ One entry per decision. Never delete one: mark it *replaced by Dn*. An agent mus
 
 **Status:** *accepted* = Morgan agreed · *proposed* = recommended, waiting for Morgan's yes
 
-Morgan accepted D1 to D14 on 2026-12-22 and D15 on 2026-12-29. New decisions start as *proposed*.
+Morgan accepted D1 to D14 on 2026-12-22 and D15 and D16 on 2026-12-29. New decisions start as *proposed*.
 
 | ID | Decision | Why | Rejected | Status |
 |---|---|---|---|---|
@@ -23,6 +23,7 @@ Morgan accepted D1 to D14 on 2026-12-22 and D15 on 2026-12-29. New decisions sta
 | D13 | No separate dependency document | There are no runtime dependencies. Dev tools are pinned in `tools/versions.env`, copied from soloist-hub | A copy of soloist-hub's file | accepted |
 | D14 | No plugin of our own yet | One repo uses this setup. Package it when a second one needs it | A `localdoor` Claude Code plugin | accepted |
 | D15 | A listener with an unclear check can still be `no-gap-found`, but the report must list the unclear check | `spec.md` §8 already expects this for a login on every path. An unclear check is never shown as a pass | A separate "partly checked" verdict | accepted |
+| D16 | Four commands besides the scan: `list`, `checks`, `explain` and `version` | See what is listening without sending anything, and look up a finding without leaving the terminal. Still the `flag` package only (D5) | A `scan` command as well, a CLI framework, a TUI in v0.1.0 | accepted |
 
 ## Template
 `| Dn | Decision | Why, with evidence | What we rejected | proposed |`

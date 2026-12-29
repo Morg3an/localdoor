@@ -4,8 +4,8 @@ Small slices. Each ends with something that **runs**, a handoff, and your review
 Sizes assume evenings and weekends. They are guesses, not promises.
 
 ```
-S0 ─► S1 ─► S2 ─► S3 ─► S4 ─► S5
-repo  list  http  ws    report release
+S0 ─► S1 ─► S2 ─► S3 ─► S4 ─► S4b ─► S5
+repo  list  http  ws    report commands release
 ```
 
 ## Before S0 (Morgan)
@@ -35,6 +35,10 @@ repo  list  http  ws    report release
 ## S4: Verdicts and output (1 to 2 evenings)
 - `internal/report`: verdicts, text, JSON, cleaning, exit codes
 - **Done when:** every row of §8 passes and golden files match `spec.md` §6
+
+## S4b: Commands (1 evening)
+- `list`, `checks`, `explain` and `version` (D16)
+- **Done when:** the command rows of `spec.md` §8 pass and their output matches §6
 
 ## S5: Release v0.1.0 (1 to 2 evenings)
 - `README.md` with a demo GIF, `SECURITY.md`, `CHANGELOG.md`, release workflow

@@ -11,14 +11,15 @@
                                         ▼
                                    report.Text() or JSON(), ExitCode()  (no network, no /proc)
 ```
+`localdoor list` goes straight from `listen.All()` to `report.List()` or `ListJSON()`. `checks`, `explain` and `version` only print text.
 
 ## 2. Layout
 ```
-cmd/localdoor/          flags, exit codes, wiring
+cmd/localdoor/          commands, flags, exit codes, wiring
 internal/listen/        /proc parsing, process names
 internal/probe/         client.go (the only code that dials), baseline, exposure, host, http-origin, ws
 internal/probe/testsrv/ deliberately weak and strict servers, imported by tests only
-internal/report/        verdict rules, text and JSON output, control-character cleaning
+internal/report/        verdict rules, text and JSON output, what each check means, control-character cleaning
 docs/                   these documents
 tools/                  versions.env, release.sh, install-release-tools.sh
 .github/workflows/      ci.yml, release.yml (actions pinned by SHA, permissions: {} at top)
