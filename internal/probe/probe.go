@@ -18,9 +18,10 @@ import (
 
 // Outcomes of a check.
 const (
-	Pass    = "pass"
-	Gap     = "gap"
-	Unclear = "unclear"
+	Pass      = "pass"
+	Gap       = "gap"
+	Unclear   = "unclear"
+	NoneFound = "none-found"
 )
 
 const (
@@ -109,6 +110,7 @@ func check(ctx context.Context, l listen.Listener, addrs []netip.Addr, agent str
 		r.Scheme = "https"
 	}
 	r.Results = append(r.Results, host(ctx, c, base.status), httpOrigin(ctx, c, base.status))
+	r.Results = append(r.Results, webSocket(ctx, c)...)
 	switch {
 	case base.status == http.StatusUnauthorized:
 		r.Notes = append(r.Notes, "asks for a login at /")
@@ -172,10 +174,7 @@ func host(ctx context.Context, c *client, base int) Result {
 	if c.name != "" { // a browser would ask for the foreign name in TLS too
 		return Result{"host", Unclear, "can't be judged: TLS needs the server name localhost", ""}
 	}
-	// With the port, as a browser sends it after rebinding.
-	name := net.JoinHostPort(foreignHost, strconv.Itoa(int(c.target.Port())))
-	rebound := *c
-	rebound.name = foreignHost // a browser asks for it in TLS too
+	rebound, name := c.rebound()
 	r, err := rebound.send(ctx, http.MethodGet, name, nil)
 	switch {
 	case err != nil:
@@ -188,6 +187,14 @@ func host(ctx context.Context, c *client, base int) Result {
 		return Result{"host", Pass, "refused a request for another site's name", ""}
 	}
 	return Result{"host", Unclear, "answered another site's name differently, but didn't refuse it", ""}
+}
+
+// rebound returns a client and Host for a browser that reaches this service through DNS rebinding:
+// it sends the foreign name with the port, and asks for it in TLS too.
+func (c *client) rebound() (*client, string) {
+	r := *c
+	r.name = foreignHost
+	return &r, net.JoinHostPort(foreignHost, strconv.Itoa(int(c.target.Port())))
 }
 
 // httpOrigin tests whether another site's page may read replies.

@@ -151,7 +151,7 @@ func TestHTTPChecks(t *testing.T) {
 			s := tt.server(t)
 			start := time.Now()
 			r := run(t, s.Listener)[0]
-			if took := time.Since(start); took > 7*time.Second { // three timeouts of 2 s
+			if took := time.Since(start); took > 11*time.Second { // five timeouts of 2 s
 				t.Errorf("took %v", took)
 			}
 			if all := fmt.Sprintf("%+v", r); !strings.Contains(all, tt.mention) {
@@ -167,8 +167,13 @@ func TestHTTPChecks(t *testing.T) {
 					t.Errorf("%+v: want a detail, and a fix for gaps only", res)
 				}
 			}
-			if got["host"] != tt.host || got["http-origin"] != tt.origin || got["exposure"] != Pass || len(got) != 3 {
+			if got["host"] != tt.host || got["http-origin"] != tt.origin || got["exposure"] != Pass || len(got) != 5 {
 				t.Errorf("got %v, want host %s, http-origin %s, exposure pass", got, tt.host, tt.origin)
+			}
+			for _, id := range []string{"ws-origin", "ws-rebind"} { // there is no WebSocket on these servers
+				if got[id] != NoneFound && got[id] != Unclear {
+					t.Errorf("%s: got %s, want none-found or unclear", id, got[id])
+				}
 			}
 			for _, q := range s.Requests() {
 				if q.Method != http.MethodGet && q.Method != http.MethodOptions {
@@ -217,7 +222,7 @@ func TestSendsExactlyTheRequestsInTheSpec(t *testing.T) {
 		"OPTIONS / " + own + " https://localdoor-probe.invalid",
 	}
 	var got []string
-	for _, r := range s.Requests() {
+	for _, r := range s.Requests()[:4] { // the upgrades have their own test
 		got = append(got, r.Method+" "+r.URL.String()+" "+r.Host+" "+r.Header.Get("Origin"))
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
@@ -234,15 +239,17 @@ func TestSkipsTheForeignNameIfTheFirstReplyCannotBeCompared(t *testing.T) {
 		s := testsrv.HTTP(t, testsrv.Status(code))
 		run(t, s.Listener)
 		for _, r := range s.Requests() {
-			if strings.HasPrefix(r.Host, foreignHost) {
+			if strings.HasPrefix(r.Host, foreignHost) && r.Header.Get("Upgrade") == "" { // ws-rebind has its own controls
 				t.Errorf("%d: sent the foreign name anyway", code)
 			}
 		}
 	}
-	s := testsrv.HTTPSNamed(t, func(name string) bool { return name == "localhost" }, testsrv.Weak)
+	s := testsrv.HTTPSNamed(t, func(name string) bool { return name != "" }, testsrv.Weak) // so the foreign name would get through
 	run(t, s.Listener)
-	if n := len(s.Requests()); n != 3 {
-		t.Errorf("TLS needs the name localhost: %d requests, want 3, none with the foreign name", n)
+	for _, r := range s.Requests() {
+		if strings.HasPrefix(r.Host, foreignHost) {
+			t.Error("TLS needs the name localhost: sent the foreign name anyway")
+		}
 	}
 }
 
@@ -347,13 +354,13 @@ func TestDoesNotFollowRedirects(t *testing.T) {
 		http.Redirect(w, r, "http://"+netip.AddrPortFrom(other.Listener.Addr, other.Listener.Port).String(), http.StatusFound)
 	})
 	run(t, s.Listener)
-	if len(s.Requests()) != 4 || len(other.Requests()) != 0 {
-		t.Errorf("%d requests, %d followed, want 4 and 0", len(s.Requests()), len(other.Requests()))
+	if len(s.Requests()) != 24 || len(other.Requests()) != 0 {
+		t.Errorf("%d requests, %d followed, want 24 and 0", len(s.Requests()), len(other.Requests()))
 	}
 	elsewhere := testsrv.Raw(t, raw("HTTP/1.1 302 Found\r\nLocation: https://localhost:1/\r\n\r\n"))
 	run(t, elsewhere.Listener)
-	if elsewhere.Conns() != 5 {
-		t.Errorf("%d connections, want 5: the four requests and one try with TLS, all on this port", elsewhere.Conns())
+	if elsewhere.Conns() != 25 {
+		t.Errorf("%d connections, want 25: 24 requests and one try with TLS, all on this port", elsewhere.Conns())
 	}
 }
 

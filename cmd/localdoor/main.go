@@ -67,7 +67,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	// Exit 2, not 0: results without a verdict must not look like a clean scan.
-	_, _ = fmt.Fprintln(stderr, "localdoor: not a full check yet: the WebSocket checks and verdicts are not built")
+	_, _ = fmt.Fprintln(stderr, "localdoor: not a full check yet: verdicts are not built")
 	return 2
 }
 
