@@ -72,6 +72,8 @@ def problem(command, depth=0):
         args, name = words[i + 1:end], os.path.basename(word)
         if start and re.match(r"GIT_\w+\+?=", word):
             return f"{word.split('=')[0]} can make git run any program"
+        if start and re.match(r"(HOME|XDG_CONFIG_HOME)\+?=", word) and re.search(r"\bgit\b", command):
+            return f"{word.split('=')[0].rstrip('+')} makes git read other settings, which can run any program"
         if name == "git":
             found = git_problem(args, start)
             if found:

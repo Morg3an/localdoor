@@ -15,13 +15,15 @@ BLOCK = ["git add .", "git commit -m 'x'", "git push", "git -C . push origin mai
          "git --config-env diff.external=X diff", "git grep -Ox y", "git grep -nOx y", "git grep -O y",
          "git grep --open-files-in-pager=x y", "git grep --open y",
          "GIT_EXTERNAL_DIFF=./x.sh git diff", "env A=1 GIT_PAGER=x git log", "export A=1 GIT_SSH=x; git diff",
-         "true && GIT_EXTERNAL_DIFF=x make check"]
+         "true && GIT_EXTERNAL_DIFF=x make check",
+         "HOME=/tmp/x git diff", "env XDG_CONFIG_HOME=/tmp/x git log", "HOME=/tmp/x bash -c 'git diff'", "export HOME=/tmp/x; git diff",
+         "HOME+=/x git diff", "XDG_CONFIG_HOME+=/tmp/x git diff"]
 ALLOW = ["git status", "git -C . diff", "git log --oneline -5", "git show HEAD:a.go", "git --no-pager diff --stat",
          "make check", "go test ./...", "grep -rn 'git commit' docs", "grep git AGENTS.md", "cat .gitignore",
          "gh pr view 3", "gh pr checks", "ls && git status", "rg 'git push' AGENTS.md", "git diff | head", "echo done",
          "git for-each-ref", "timeout 60 grep -rn git docs", "find . -name git -type d",
          "git grep -n TODO", "git grep -eTODO", "git grep -e x --or -e y", "git diff -Oorder", "git log -c -1", "grep git -c AGENTS.md",
-         "rg GIT_PAGER= docs", "A=1 git diff", "export A=1; git diff"]
+         "rg GIT_PAGER= docs", "A=1 git diff", "export A=1; git diff", "HOME=/tmp/x make check", "echo $HOME; git diff"]
 bad = [f"should block: {c!r}" for c in BLOCK if not problem(c)] + [f"should allow: {c!r} ({problem(c)})" for c in ALLOW if problem(c)]
 print("\n".join(bad) or f"ok: {len(BLOCK)} blocked, {len(ALLOW)} allowed")
 raise SystemExit(bool(bad))
