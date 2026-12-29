@@ -41,6 +41,7 @@ func TestRunExitCodesAndStreams(t *testing.T) {
 		{"port 65536 is a usage error", []string{"65536"}, 2, "", "not a port"},
 		{"version command", []string{"version"}, 0, "v1.2.3\n", ""},
 		{"version takes no argument", []string{"version", "x"}, 2, "", "usage:"},
+		{"version flag takes no argument", []string{"-version", "8080"}, 2, "", "usage:"},
 		{"version has no JSON", []string{"version", "-json"}, 2, "", "-json"},
 		{"help lists the commands", []string{"-h"}, 0, "", "localdoor explain <check>"},
 		{"help after a command", []string{"list", "-h"}, 0, "", "-json"},

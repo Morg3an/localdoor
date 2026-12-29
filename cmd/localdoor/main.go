@@ -60,13 +60,13 @@ func run(args []string, list func() ([]listen.Listener, error), stdout, stderr i
 
 	var err error
 	switch words := flags.NArg(); {
-	case showVersion, command == "version" && words == 0:
+	case (showVersion || command == "version") && words == 0:
 		_, err = fmt.Fprintln(stdout, version())
 	case command == "checks" && words == 0:
 		err = report.Checks(stdout)
 	case command == "explain" && words == 1:
 		err = report.Explain(stdout, flags.Arg(0))
-	case command == "" || command == "list":
+	case command == "" && !showVersion, command == "list":
 		var found []listen.Listener
 		if found, err = find(flags.Args(), list); err != nil {
 			break
