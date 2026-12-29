@@ -29,7 +29,7 @@ localdoor [flags] [port ...]
 - Merge duplicates: the same port on `0.0.0.0` and `::` is one listener if one process holds both, or if both owners are unknown. Otherwise list both.
 - Process name and PID through `/proc/<pid>/fd`, best effort. "unknown" when not permitted.
 - Dial `127.0.0.1` for `0.0.0.0`, `::1` for `::`, otherwise the bound address. If `::1` can't be reached, try `127.0.0.1`, unless `0.0.0.0` is listed separately on that port: that is another program.
-- Don't dial `127.0.0.1` or `::1` for a wildcard listener if that address is listed separately on that port: the other listener answers there. With no address left, it is `not-checked` (`another listener answers on the loopback address of this port`).
+- Don't dial `127.0.0.1` or `::1` for a wildcard listener if that address is listed separately on that port: the other listener answers there. With no address left, no web checks are run and the reason is given (`another listener answers on the loopback address of this port`).
 - Localdoor opens no listener itself.
 
 **Skipped ports** (exposure is still reported, no bytes are sent): 22 SSH, 25 SMTP, 53 DNS, 445 SMB, 3306 MySQL, 5432 PostgreSQL, 6379 Redis, 9100 raw printing, 11211 memcached, 27017 MongoDB.
@@ -39,14 +39,16 @@ localdoor [flags] [port ...]
 
 ### 4.0 Baseline
 `GET /` with `Host: P`. Try `http` first; on a parse error, a closed connection, status 400 or a redirect to any `https` address, try `https` on the address already dialled, without verifying the certificate. Not after a timeout. Never dial the address in a redirect.
-- No HTTP reply → `not-checked` (`not HTTP`, `timeout` or `could not connect`), and nothing more is sent.
-- Keep the `http` reply only if the first bytes the port sends back to the `https` attempt aren't TLS.
+- No HTTP reply → no web checks, with the reason (`not HTTP`, `timeout` or `could not connect`), and nothing more is sent. §5 decides the verdict.
+- If the port refuses the TLS handshake with an alert, try once more with the server name `localhost`: some services only answer to a name. The first try sends none, as a browser does for an IP address. An alert after the handshake is no reason to try again: the request was already sent.
+- Keep the `http` reply only if the first bytes the port sends back to the `https` attempt aren't TLS. A TLS warning followed by plain text counts as not TLS: such a server breaks the protocol.
 - Any other failure on `https` is no HTTP reply: a client certificate is needed, our side rejects the certificate, a timeout or a closed connection. The `http` reply may then come from the TLS layer and say nothing about the service.
+- Status 101 to a request that didn't ask for an upgrade isn't an HTTP reply, here and in every check. In the baseline it leads to a try with `https`, like a parse error.
 - Otherwise remember the status as `base`.
 
 *Known blind spot:* an `https` service that answers plain `http` with anything else, such as a page, a 403 or a 426, is tested on `http` only.
 
-**A pass needs an HTTP reply.** In every check below, a request that times out, is closed or gets something that isn't HTTP can never lead to `pass`. It is `unclear` unless another request already shows a gap.
+**A pass needs an HTTP reply.** In every check below, a request that times out, is closed or gets something that isn't HTTP is never a reason for `pass`. If the check is judged by that request, it is `unclear` unless another request already shows a gap. A WebSocket check is judged by its own foreign or rebind request, and needs only one control that succeeds. `ws-rebind` also needs the foreign request to be refused (§4.4).
 
 ### 4.1 `exposure`
 No request. Uses the bound address.
@@ -57,17 +59,19 @@ No request. Uses the bound address.
 | anything else | gap: "reachable from your network unless a firewall blocks it" |
 
 ### 4.2 `host`
-`GET /` with `Host: E`. First match wins.
+`GET /` with `Host: E:port`, the port we dial: after rebinding, a browser sends the attacker's name with the service's own port. With TLS, ask for the server name `E` too, as that browser does. First match wins.
 
 | Reply | Result |
 |---|---|
-| `base` is 400, 401, 403, 408, 421, 426, 429 or 5xx | unclear, and this request isn't sent. With 400 or 421 the service may accept only the name `localhost` |
+| `base` is 400, 401, 403, 408, 421, 426, 429 or 5xx | unclear, and this request isn't sent. With 400, 403 or 421 the service may accept only the name `localhost` |
+| TLS needed the server name `localhost` (§4.0) | unclear, and this request isn't sent: a browser would ask for the name `E`, which we didn't try |
 | 408 or 429 | unclear: too busy to judge the name |
 | same status as `base` | gap: the name wasn't checked, so DNS rebinding would work |
 | 4xx different from `base` | pass |
-| timeout, connection closed or anything else | unclear |
+| timeout, connection closed, TLS handshake refused or anything else | unclear |
 
-*Known false positive:* a server that returns the same 404 to everyone. Its fix is still worth having.
+*Known false positives:* a server that returns the same 404 to everyone (its fix is still worth having), one that answers 404 to every name except `localhost`, and one that redirects both `/` and foreign names to its own address with the same status.
+*Known limit:* we always send the port. On port 80 (`http`) and 443 (`https`) a browser leaves it out, so a service that treats the two differently can be misjudged there.
 
 ### 4.3 `http-origin`
 `GET /` with `Origin: https://E`, then `OPTIONS /` with the same `Origin`, `Access-Control-Request-Method: POST` and `Access-Control-Request-Headers: content-type`. First match wins.
@@ -77,36 +81,40 @@ No request. Uses the bound address.
 | `https://E` | gap: any site can read replies. Say so if `Access-Control-Allow-Credentials: true` is also set |
 | `null` | gap, worded like `https://E`: any site can get the origin `null` with a sandboxed frame |
 | `*` | gap: any site can read replies that need no login |
+| no gap, and `base` is 400, 403 or 421, or TLS needed the server name `localhost` (§4.0) | unclear: the service may answer only to the name `localhost`, and our `Host` is `P` |
 | no gap, and a request got no reply | unclear |
 | no gap, and a reply was 408, 429 or 5xx other than 501 | unclear: too busy or broken to judge. 501 only means the service doesn't know `OPTIONS` |
 | missing or anything else, and both requests got a reply | pass: "other sites can't read replies". **Never** write "requests are blocked" |
 
 A gap counts whatever the status code is, 401 included. If it is sent more than once, join the values with a comma, as browsers do: `*, *` allows nobody.
-*Known blind spots:* only `/` is tested, a service that sends `null` only when the request's `Origin` is `null` is missed, and a cross-site `POST` may still be processed (D6).
+*Known blind spots:* only `/` is tested, a service that answers 404 to every name except `localhost` can get a false pass if TLS didn't need that name, a service that sends `null` only when the request's `Origin` is `null` is missed, and a cross-site `POST` may still be processed (D6).
 
 ### 4.4 `ws-origin` and `ws-rebind`
-Paths, in order: `/`, `/ws`, `/websocket`, `/api/ws`, `/api/runtime/ws`. Success means status 101 with a correct `Sec-WebSocket-Accept`. Close the connection at once.
+Paths, in order: `/`, `/ws`, `/websocket`, `/api/ws`, `/api/runtime/ws`. Success means status 101 with a correct `Sec-WebSocket-Accept`, `Upgrade: websocket` and `Connection: Upgrade`: browsers refuse a reply without them. Close the connection at once.
 
 | Request | `Host` | `Origin` |
 |---|---|---|
 | foreign | `P` | `https://E` |
-| rebind | `E` | `http://E` (`https://E` if the service uses TLS) |
+| rebind | `E:port` | `http://E:port` (`https://E:port` if the service uses TLS) |
 | control A | `P` | `<scheme>://P` |
 | control B | `P` | none |
 
-Send foreign and rebind first. Send the controls only if either didn't succeed. "Refused" means an HTTP reply with a status other than 101.
+With TLS, rebind asks for the server name `E`, like `host` (§4.2). It isn't sent if TLS needed the server name `localhost` (§4.0).
+Send foreign and rebind first. Send the controls only if either didn't succeed. Try every path, but stop once both checks have a gap.
+An answer is **unusable** if there is no HTTP reply, if it is 408, 409, 429 or 5xx, or if it is a 101 that isn't a success. 409 is how some servers that take one client at a time say "busy". "Refused" means any other reply that isn't a success. A request that isn't sent counts as unusable.
+
+`ws-origin` is judged by foreign and `ws-rebind` by rebind. First match wins.
 
 | Outcome on a path | `ws-origin` | `ws-rebind` |
 |---|---|---|
-| foreign succeeds | gap | judged by its own row |
-| rebind succeeds | judged by its own row | gap |
-| refused, and a control succeeds | pass | pass |
-| neither succeeds nor refused, and a control succeeds | unclear | unclear |
-| nothing succeeds, and a control got no HTTP reply | unclear, try the next path | same |
-| nothing succeeds, and both controls got a reply | no WebSocket here, try the next path | same |
+| its own request succeeds | gap | gap |
+| every request that was sent is refused | no WebSocket here, try the next path | same |
+| rebind is refused, and foreign succeeds or is unusable | not affected | unclear: a server that takes one client at a time may still be busy with the one before |
+| its own request is refused, and a control succeeds | pass | pass |
+| anything else | unclear, try the next path | same |
 
 A gap on any path is a gap; otherwise unclear on any path is unclear. No WebSocket on any path → `none-found`, shown as "no WebSocket found on 5 common paths".
-*Known blind spots:* other paths, and servers that need a subprotocol or token (Vite's dev server is one).
+*Known blind spots:* other paths, servers that need a subprotocol or token (Vite's dev server is one), servers that give a plain `GET /` no HTTP reply (nothing more is sent, §4.0), servers that answer only to the name `localhost`, servers that accept only another local origin such as `http://localhost:5173`, a server whose only client slot is already taken and that says "busy" with a status such as 403 (shown as `none-found`, or as a false pass if the slot frees up during the check), a server that allows the origin `null`, which any site can get with a sandboxed frame (it can get a false pass), and a server that shares one client slot between paths and says "busy" with another status, such as 403: its open path can get a false pass. The limit for ports 80 and 443 in §4.2 applies to `ws-rebind` too.
 
 ### 4.5 Notes (never change the verdict)
 - `base` is 401 → "asks for a login at /"
@@ -118,7 +126,7 @@ First match wins.
 | Verdict | When | Text |
 |---|---|---|
 | `open-to-network` | `exposure` is a gap | Open to your network |
-| `not-checked` | no HTTP reply, or a skipped port | Not checked, with the reason |
+| `not-checked` | no HTTP reply, no address left to dial (§3), or a skipped port | Not checked, with the reason |
 | `browser-prompt-only` | any of `host`, `http-origin`, `ws-origin`, `ws-rebind` is a gap | Only the browser's prompt protects this |
 | `no-gap-found` | everything else | No gap found, and every unclear check is listed with its reason (D15) |
 
@@ -155,7 +163,7 @@ The last line is always printed in text mode. No colour when stdout isn't a term
       "scheme": "http", "verdict": "browser-prompt-only", "reason": "",
       "checks": [
         {"id": "exposure", "result": "pass", "detail": "loopback only"},
-        {"id": "ws-origin", "result": "gap", "detail": "accepted at /", "fix": "check Origin against an allowlist"}
+        {"id": "ws-origin", "result": "gap", "detail": "accepted a WebSocket from another site at /", "fix": "check Origin against an allowlist, or put an authenticating proxy in front"}
       ],
       "notes": []
     }
@@ -171,7 +179,7 @@ The last line is always printed in text mode. No colour when stdout isn't a term
 | Whole request | 2 s |
 | Bytes read per reply | 64 KiB, headers included |
 | Listeners probed at once | 8 |
-| Requests per listener | at most 25 |
+| HTTP requests per listener | at most 25. A refused connection or TLS handshake doesn't count |
 
 ## 8. Acceptance table
 Each row is a test. All must pass before v0.1.0.
@@ -182,10 +190,27 @@ Each row is a test. All must pass before v0.1.0.
 | echoes `Origin` with credentials allowed | `browser-prompt-only` | detail mentions credentials |
 | WebSocket with no `Origin` check | `browser-prompt-only` | gaps: `ws-origin`, `ws-rebind` |
 | WebSocket comparing `Origin` with `Host` only | `browser-prompt-only` | `ws-origin` pass, `ws-rebind` gap |
-| `Host` and `Origin` allowlists | `no-gap-found` | all pass |
+| WebSocket with `Host` and `Origin` allowlists | `no-gap-found` | `ws-origin` and `ws-rebind` pass |
+| WebSocket that answers foreign requests with 409 or 503, or not at all | `no-gap-found` | `ws-origin` and `ws-rebind` unclear, never pass |
+| WebSocket with no `Origin` check that takes one client at a time | `browser-prompt-only` | `ws-origin` gap, `ws-rebind` unclear, never pass |
+| WebSocket on HTTPS that needs the server name `localhost`, no `Origin` check | `browser-prompt-only` | `ws-origin` gap, `ws-rebind` unclear |
+| `Host` and `Origin` allowlists, no WebSocket | `no-gap-found` | `host` and `http-origin` pass, `ws-origin` and `ws-rebind` `none-found` |
 | HTTPS, self-signed, `Host` allowlist (like soloist-hub) | `no-gap-found` | `scheme` is `https` |
 | login on every path | `no-gap-found` | `host` unclear, login note |
-| answers the baseline, then hangs on a foreign `Host` or `Origin` | `no-gap-found` | `host` and `http-origin` unclear, never pass |
+| answers the baseline, then hangs on a foreign `Host` or `Origin` | `no-gap-found` | all four web checks unclear, never pass or `none-found` |
+| refuses a `Host` without a port, accepts any name with one | `browser-prompt-only` | `host` gap |
+| answers 400, 403 or 421 to every name except `localhost` | `no-gap-found` | `host` and `http-origin` unclear, never pass |
+| answers 404 to every name except `localhost`, CORS `*` | `browser-prompt-only` | `host` gap and `http-origin` pass, both known to be false |
+| redirects `/` and foreign names to its own address | `browser-prompt-only` | `host` gap, known to be false |
+| HTTPS that accepts any `Host` equal to the server name | `browser-prompt-only` | `host` gap |
+| HTTPS that refuses the server name `E` | `no-gap-found` | `host` unclear |
+| answers everything with 101 | `not-checked` | reason `not HTTP` |
+| redirects to an `https` address without the port, allowlists behind it | `no-gap-found` | `scheme` is `https`, `host` and `http-origin` pass |
+| HTTPS that needs the server name `localhost`, CORS `*` | `browser-prompt-only` | `http-origin` gap, `host` unclear |
+| HTTPS that needs the server name `localhost`, 404 to other names | `no-gap-found` | `host` and `http-origin` unclear, never pass |
+| HTTPS that sends an alert after the handshake | `not-checked` | reason `not HTTP`, no second try with TLS |
+| 400 on `http`, a TLS alert, then plain text | `not-checked` | reason `not HTTP`, three connections |
+| 400 on `http`, a TLS warning followed by plain text | `no-gap-found` | `scheme` is `http`, `host` and `http-origin` unclear |
 | silent port | `not-checked` | reason `timeout`, one connection only |
 | speaks first, not HTTP | `not-checked` | reason `not HTTP` |
 | bound to `0.0.0.0` (test the classifier; don't open a real one) | `open-to-network` | `exposure` gap |

@@ -21,7 +21,8 @@ READ_GH = {"view", "list", "status", "checks", "diff"}
 GIT_ARG_OPTS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"}
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "fish"}
 WRAPPERS = {"env", "command", "exec", "nohup", "nice", "time", "timeout", "xargs", "setsid",
-            "sudo", "doas", "stdbuf", "builtin", "then", "do", "else", "if", "while", "!", "{", "("}
+            "sudo", "doas", "stdbuf", "builtin", "then", "do", "else", "if", "while", "!", "{", "(",
+            "export", "declare", "typeset", "readonly"}
 SEPARATORS = re.compile(r"^[;&|()\n]+$")
 
 
@@ -36,6 +37,10 @@ def git_problem(args, at_command):
     if sub in READ_GIT:
         if any(a.startswith("--output") for a in rest):
             return f"git {sub} --output writes a file"
+        if any(a == "-c" or a.startswith("--config-env") for a in args[:i]):
+            return f"git -c {sub} can run any program"
+        if sub == "grep" and any(re.match(r"-[^-efmABC]*O|--op", a) for a in rest):  # -O can follow other flags: -nO
+            return "git grep -O runs a program"
         return None
     if sub in WRITE_GIT or at_command:
         return f"git {sub}"
@@ -65,6 +70,8 @@ def problem(command, depth=0):
             continue
         end = next((j for j in range(i + 1, len(words)) if SEPARATORS.match(words[j])), len(words))
         args, name = words[i + 1:end], os.path.basename(word)
+        if start and re.match(r"GIT_\w+\+?=", word):
+            return f"{word.split('=')[0]} can make git run any program"
         if name == "git":
             found = git_problem(args, start)
             if found:

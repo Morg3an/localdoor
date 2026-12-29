@@ -7,9 +7,9 @@ A tool that pokes every service on a developer's machine must be boring and harm
 |---|---|---|
 | T1 | Used to scan other people's machines | No way to give a host. Only addresses from this run's listener table are dialled (hard rule 1) |
 | T2 | A probe changes something in the scanned app | `GET`, `OPTIONS` and an upgrade only. **Remaining risk:** an app that acts on `GET /` |
-| T3 | Bytes confuse a non-HTTP service | Skip list (`spec.md` §3), and one baseline request before anything else. **Remaining risk:** an unlisted protocol logs one odd line |
+| T3 | Bytes confuse a non-HTTP service | Skip list (`spec.md` §3), and at most three baseline attempts (`http`, `https`, `https` with a name) before anything else. **Remaining risk:** an unlisted protocol logs one odd line |
 | T4 | A malicious local service attacks the terminal | Strip control characters from process names and reply text |
-| T5 | A service hangs or floods us | Timeouts, size caps, a parallelism limit, at most 25 requests |
+| T5 | A service hangs or floods us | Timeouts, size caps, a parallelism limit, at most 25 requests per listener |
 | T6 | A redirect or proxy setting sends us off the machine | Redirects not followed, proxy environment variables ignored |
 | T7 | The report leaks private details when shared | It contains process names, ports and findings only. No bodies, no command lines, no user names |
 | T8 | Users trust it too much | "No gap found" wording, and the limits printed on every text report |
