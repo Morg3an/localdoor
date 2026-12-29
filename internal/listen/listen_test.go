@@ -106,6 +106,13 @@ func TestAllMergesWildcardsOnlyForOneOwner(t *testing.T) {
 	}
 }
 
+func TestAllLeavesOutThePIDWithoutAName(t *testing.T) { // the process ended in between
+	got, err := all(fstest.MapFS{"net/tcp": file(tcp4), "10/fd/3": link("socket:[100]")})
+	if err != nil || len(got) != 2 || got[1].Port != 8080 || got[1].PID != 0 || got[1].Process != "" {
+		t.Errorf("got %+v, %v, want port 8080 without a PID", got, err)
+	}
+}
+
 func TestAllWorksWithoutIPv6(t *testing.T) {
 	got, err := all(fstest.MapFS{"net/tcp": file(tcp4)})
 	if err != nil || len(got) != 2 {

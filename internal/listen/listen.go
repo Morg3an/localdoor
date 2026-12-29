@@ -59,10 +59,9 @@ func all(proc fs.FS) ([]Listener, error) {
 		if a.Addr() == netip.IPv4Unspecified() && both && pid == pid6 {
 			continue
 		}
-		l := Listener{Addr: a.Addr(), Port: a.Port(), PID: pid}
-		if pid != 0 {
-			comm, _ := fs.ReadFile(proc, fmt.Sprintf("%d/comm", pid)) // the process may be gone: unknown
-			l.Process = strings.TrimSuffix(string(comm), "\n")
+		l := Listener{Addr: a.Addr(), Port: a.Port()}
+		if comm, err := fs.ReadFile(proc, fmt.Sprintf("%d/comm", pid)); err == nil && pid != 0 { // the process may be gone: unknown
+			l.Process, l.PID = strings.TrimSuffix(string(comm), "\n"), pid
 		}
 		out = append(out, l)
 	}
