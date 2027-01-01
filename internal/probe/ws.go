@@ -37,8 +37,8 @@ func webSocket(ctx context.Context, c *client) []Result {
 		scheme = "https"
 	}
 	rebound, name := c.rebound()
-	const nothing = "no WebSocket found on 5 common paths"
-	origin, rebind := Result{"ws-origin", NoneFound, nothing, ""}, Result{"ws-rebind", NoneFound, nothing, ""}
+	const nothing, wsOpened = "no WebSocket found on 5 common paths", "101, the WebSocket opened"
+	origin, rebind := Result{ID: "ws-origin", Outcome: NoneFound, Detail: nothing}, Result{ID: "ws-rebind", Outcome: NoneFound, Detail: nothing}
 	for _, path := range wsPaths {
 		foreignAnswer, reboundAnswer := ask(ctx, c, path, own, foreignOrigin), unusable
 		sent := []answer{foreignAnswer}
@@ -54,15 +54,17 @@ func webSocket(ctx context.Context, c *client) []Result {
 			continue // no WebSocket here
 		}
 		origin = worse(origin, judgeWS(foreignAnswer, controls, Result{
-			"ws-origin", Gap, "a WebSocket from another site at " + path,
-			"check Origin against an allowlist, or put an authenticating proxy in front",
+			ID: "ws-origin", Outcome: Gap, Detail: "a WebSocket from another site at " + path,
+			Fix:  "check Origin against an allowlist, or put an authenticating proxy in front",
+			Sent: "GET " + path + " as a WebSocket, with Origin: " + foreignOrigin, Got: wsOpened,
 		}))
 		r := judgeWS(reboundAnswer, controls, Result{
-			"ws-rebind", Gap, "a WebSocket under another site's name at " + path,
-			"reject unknown Host headers, and check Origin against an allowlist",
+			ID: "ws-rebind", Outcome: Gap, Detail: "a WebSocket under another site's name at " + path,
+			Fix:  "reject unknown Host headers, and check Origin against an allowlist",
+			Sent: "GET " + path + " as a WebSocket, with Host: " + name + " and Origin: " + scheme + "://" + name, Got: wsOpened,
 		})
 		if foreignAnswer != refused && reboundAnswer == refused { // the slot of a server that takes one client at a time
-			r = Result{r.ID, Unclear, "refused a WebSocket under another site's name at " + path + ", but may only have been busy with the one before", ""}
+			r = Result{ID: r.ID, Outcome: Unclear, Detail: "refused a WebSocket under another site's name at " + path + ", but may only have been busy with the one before"}
 		}
 		rebind = worse(rebind, r)
 		if origin.Outcome == Gap && rebind.Outcome == Gap {
@@ -83,11 +85,11 @@ func judgeWS(a answer, controls []answer, gap Result) Result {
 		gap.Detail = "accepted " + gap.Detail
 		return gap
 	case a == refused && slices.Contains(controls, opened):
-		return Result{gap.ID, Pass, "refused " + gap.Detail, ""}
+		return Result{ID: gap.ID, Outcome: Pass, Detail: "refused " + gap.Detail}
 	case a == refused:
-		return Result{gap.ID, Unclear, "refused " + gap.Detail + ", but didn't accept its own either", ""}
+		return Result{ID: gap.ID, Outcome: Unclear, Detail: "refused " + gap.Detail + ", but didn't accept its own either"}
 	}
-	return Result{gap.ID, Unclear, "no usable answer to " + gap.Detail, ""}
+	return Result{ID: gap.ID, Outcome: Unclear, Detail: "no usable answer to " + gap.Detail}
 }
 
 // worse returns the result that counts over several paths: a gap, else unclear, else pass. The first one wins a tie.

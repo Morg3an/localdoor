@@ -112,8 +112,9 @@ func TestWebSocketChecks(t *testing.T) {
 			got := map[string]Result{}
 			for _, res := range r.Results {
 				got[res.ID] = res
-				if res.Detail == "" || (res.Outcome == Gap) != (res.Fix != "") {
-					t.Errorf("%+v: want a detail, and a fix for gaps only", res)
+				gap := res.Outcome == Gap
+				if res.Detail == "" || gap != (res.Fix != "") || gap != (res.Sent != "") || gap != (res.Got != "") {
+					t.Errorf("%+v: want a detail, and a fix, a request and a reply for gaps only", res)
 				}
 			}
 			if got["ws-origin"].Outcome != tt.origin || got["ws-rebind"].Outcome != tt.rebind {

@@ -50,7 +50,7 @@ repo  list  http  ws    report commands v0.1.0 words sent  guide v0.2.0
 - **Done when:** the output matches `spec.md` §6 and the JSON hasn't changed
 
 ## S7: What was sent and received (1 to 2 evenings)
-- Keep the request, the status and the one header each check judged, for the guide. No extra requests, no page contents
+- Keep the request, the status and the headers each check judged, for the guide. No extra requests, no page contents
 - **Done when:** every gap on the test servers can show what led to it, without control characters
 
 ## S8: `localdoor guide` (2 to 3 evenings)

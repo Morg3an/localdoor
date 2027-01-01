@@ -131,6 +131,11 @@ func TestAcceptanceTable(t *testing.T) {
 			if !strings.Contains(encoded, `"verdict": "`+tt.verdict+`"`) {
 				t.Errorf("want %s, got\n%s", tt.verdict, encoded)
 			}
+			for _, res := range reports[0].Results {
+				if res.Outcome == probe.Gap && res.ID != "exposure" && (res.Sent == "" || res.Got == "" || clean(res.Sent+res.Got) != res.Sent+res.Got) {
+					t.Errorf("%+v: want the request and the reply, without control characters", res)
+				}
+			}
 			flat := strings.Join(strings.Fields(out), " ") + " scheme " + reports[0].Scheme + "." // the dot tells http from https
 			for part := range strings.SplitSeq(tt.show, "|") {
 				if !strings.Contains(flat, part) {

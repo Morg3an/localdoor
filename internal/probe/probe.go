@@ -37,7 +37,11 @@ var skipped = map[uint16]string{
 }
 
 // Result is the outcome of one check.
-type Result struct{ ID, Outcome, Detail, Fix string }
+type Result struct {
+	ID, Outcome, Detail, Fix string
+	// The request and the reply that showed a gap, in our own words: never text from the service. Empty for exposure, which sends nothing.
+	Sent, Got string
+}
 
 // Report is everything found out about one listener.
 type Report struct {
@@ -157,11 +161,11 @@ func tooBusy(status int) bool {
 
 func exposure(addr netip.Addr) Result {
 	if addr.IsLoopback() {
-		return Result{"exposure", Pass, "loopback only", ""}
+		return Result{ID: "exposure", Outcome: Pass, Detail: "loopback only"}
 	}
 	return Result{
-		"exposure", Gap, "listens on " + addr.String() + ", reachable from your network unless a firewall blocks it",
-		"bind to 127.0.0.1",
+		ID: "exposure", Outcome: Gap, Detail: "listens on " + addr.String() + ", reachable from your network unless a firewall blocks it",
+		Fix: "bind to 127.0.0.1",
 	}
 }
 
@@ -169,24 +173,27 @@ func exposure(addr netip.Addr) Result {
 func host(ctx context.Context, c *client, base int) Result {
 	// 400, 403 and 421: it may accept only the name localhost.
 	if slices.Contains([]int{400, 401, 403, 421, 426}, base) || tooBusy(base) || base >= 500 {
-		return Result{"host", Unclear, "can't be judged: / already answers with an error or a login", ""}
+		return Result{ID: "host", Outcome: Unclear, Detail: "can't be judged: / already answers with an error or a login"}
 	}
 	if c.name != "" { // a browser would ask for the foreign name in TLS too
-		return Result{"host", Unclear, "can't be judged: TLS needs the server name localhost", ""}
+		return Result{ID: "host", Outcome: Unclear, Detail: "can't be judged: TLS needs the server name localhost"}
 	}
 	rebound, name := c.rebound()
 	r, err := rebound.send(ctx, http.MethodGet, name, nil)
 	switch {
 	case err != nil:
-		return Result{"host", Unclear, "no HTTP reply to a request for another site's name", ""}
+		return Result{ID: "host", Outcome: Unclear, Detail: "no HTTP reply to a request for another site's name"}
 	case tooBusy(r.status):
-		return Result{"host", Unclear, "too busy to judge a request for another site's name", ""}
+		return Result{ID: "host", Outcome: Unclear, Detail: "too busy to judge a request for another site's name"}
 	case r.status == base:
-		return Result{"host", Gap, "answered a request for another site's name", "reject unknown Host headers"}
+		return Result{
+			ID: "host", Outcome: Gap, Detail: "answered a request for another site's name", Fix: "reject unknown Host headers",
+			Sent: "GET / with Host: " + name, Got: strconv.Itoa(r.status) + ", the same status as under its own name",
+		}
 	case r.status >= 400 && r.status < 500:
-		return Result{"host", Pass, "refused a request for another site's name", ""}
+		return Result{ID: "host", Outcome: Pass, Detail: "refused a request for another site's name"}
 	}
-	return Result{"host", Unclear, "answered another site's name differently, but didn't refuse it", ""}
+	return Result{ID: "host", Outcome: Unclear, Detail: "answered another site's name differently, but didn't refuse it"}
 }
 
 // rebound returns a client and Host for a browser that reaches this service through DNS rebinding:
@@ -199,38 +206,53 @@ func (c *client) rebound() (*client, string) {
 
 // httpOrigin tests whether another site's page may read replies.
 func httpOrigin(ctx context.Context, c *client, base int) Result {
-	const id, fix = "http-origin", "allow only known origins in Access-Control-Allow-Origin"
+	const id = "http-origin"
 	get, getErr := c.send(ctx, http.MethodGet, c.target.String(), http.Header{"Origin": {foreignOrigin}})
 	options, optionsErr := c.send(ctx, http.MethodOptions, c.target.String(), http.Header{
 		"Origin":                         {foreignOrigin},
 		"Access-Control-Request-Method":  {http.MethodPost},
 		"Access-Control-Request-Headers": {"content-type"},
 	})
-	var anyone, echoed, credentials, failing bool
-	for _, r := range []reply{get, options} { // a failed request has no headers
+	details := [...]string{ // from mild to bad
+		"", // no gap
+		"any site can read replies that need no login",
+		"any site can read replies",
+		"any site can read replies, with the user's credentials",
+	}
+	var worst int // index in details
+	var failing bool
+	gap := Result{ID: id, Outcome: Gap, Fix: "allow only known origins in Access-Control-Allow-Origin"}
+	for i, r := range []reply{get, options} { // a failed request has no headers
 		// 501 is a real answer: the service doesn't know OPTIONS.
 		failing = failing || tooBusy(r.status) || r.status >= 500 && r.status != http.StatusNotImplemented
-		switch strings.Join(r.header.Values("Access-Control-Allow-Origin"), ", ") { // browsers join them too
+		allowed, found := strings.Join(r.header.Values("Access-Control-Allow-Origin"), ", "), 0 // browsers join them too
+		shown := "Access-Control-Allow-Origin: " + allowed
+		switch allowed {
 		case foreignOrigin, "null": // any site can get the origin null with a sandboxed frame
-			echoed = true
-			credentials = credentials || r.header.Get("Access-Control-Allow-Credentials") == "true"
+			found = 2
+			if r.header.Get("Access-Control-Allow-Credentials") == "true" {
+				found = 3
+				shown += " and Access-Control-Allow-Credentials: true"
+			}
 		case "*":
-			anyone = true
+			found = 1
+		}
+		if found > worst { // so shown is one of the values above, not free text
+			worst = found
+			gap.Detail = details[found]
+			gap.Sent = []string{http.MethodGet, http.MethodOptions}[i] + " / with Origin: " + foreignOrigin
+			gap.Got = strconv.Itoa(r.status) + ", with " + shown
 		}
 	}
 	switch {
-	case credentials:
-		return Result{id, Gap, "any site can read replies, with the user's credentials", fix}
-	case echoed:
-		return Result{id, Gap, "any site can read replies", fix}
-	case anyone:
-		return Result{id, Gap, "any site can read replies that need no login", fix}
+	case worst > 0:
+		return gap
 	case c.name != "" || slices.Contains([]int{400, 403, 421}, base):
-		return Result{id, Unclear, "can't be judged: the service may answer only to the name localhost", ""}
+		return Result{ID: id, Outcome: Unclear, Detail: "can't be judged: the service may answer only to the name localhost"}
 	case getErr != nil || optionsErr != nil:
-		return Result{id, Unclear, "no HTTP reply to a request from another site", ""}
+		return Result{ID: id, Outcome: Unclear, Detail: "no HTTP reply to a request from another site"}
 	case failing:
-		return Result{id, Unclear, "too busy or broken to judge a request from another site", ""}
+		return Result{ID: id, Outcome: Unclear, Detail: "too busy or broken to judge a request from another site"}
 	}
-	return Result{id, Pass, "other sites can't read replies", ""}
+	return Result{ID: id, Outcome: Pass, Detail: "other sites can't read replies"}
 }

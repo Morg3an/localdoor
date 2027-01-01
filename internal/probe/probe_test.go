@@ -163,8 +163,9 @@ func TestHTTPChecks(t *testing.T) {
 			got := map[string]string{}
 			for _, res := range r.Results {
 				got[res.ID] = res.Outcome
-				if res.Detail == "" || (res.Outcome == Gap) != (res.Fix != "") {
-					t.Errorf("%+v: want a detail, and a fix for gaps only", res)
+				gap := res.Outcome == Gap
+				if res.Detail == "" || gap != (res.Fix != "") || gap != (res.Sent != "") || gap != (res.Got != "") {
+					t.Errorf("%+v: want a detail, and a fix, a request and a reply for gaps only", res)
 				}
 			}
 			if got["host"] != tt.host || got["http-origin"] != tt.origin || got["exposure"] != Pass || len(got) != 5 {
@@ -181,6 +182,47 @@ func TestHTTPChecks(t *testing.T) {
 				}
 				if q.ContentLength != 0 || q.Header.Get("Cookie")+q.Header.Get("Authorization") != "" || q.UserAgent() != "localdoor/test" {
 					t.Errorf("unexpected body or headers: length %d, %v", q.ContentLength, q.Header)
+				}
+			}
+		})
+	}
+}
+
+func TestGapsKeepTheRequestAndReplyThatShowedThem(t *testing.T) {
+	const (
+		star   = "Access-Control-Allow-Origin: *"
+		echo   = "Access-Control-Allow-Origin: https://localdoor-probe.invalid"
+		creds  = " and Access-Control-Allow-Credentials: true"
+		get    = "GET / with Origin: https://localdoor-probe.invalid"
+		option = "OPTIONS / with Origin: https://localdoor-probe.invalid"
+	)
+	ok, anyone := testsrv.Status(200), func(*http.Request) bool { return true }
+	tests := []struct {
+		name      string
+		server    func(*testing.T) *testsrv.Server
+		id        string
+		sent, got string // PORT stands for the port of the server
+	}{
+		{"host", serve(testsrv.Status(404)), "host", "GET / with Host: localdoor-probe.invalid:PORT", "404, the same status as under its own name"},
+		{"CORS *", serve(testsrv.Weak), "http-origin", get, "200, with " + star},
+		{"CORS * on OPTIONS only", serve(testsrv.FromOtherSite(ok, testsrv.Weak)), "http-origin", option, "200, with " + star},
+		{"echo", serve(testsrv.AllowOrigin(foreignOrigin)), "http-origin", get, "200, with " + echo},
+		{"null", serve(testsrv.AllowOrigin("null")), "http-origin", get, "200, with Access-Control-Allow-Origin: null"},
+		{"echo with credentials", serve(testsrv.EchoOrigin), "http-origin", get, "200, with " + echo + creds},
+		{"* on GET, the worse echo on OPTIONS", serve(testsrv.FromOtherSite(testsrv.Weak, testsrv.EchoOrigin)), "http-origin", option, "200, with " + echo + creds},
+		{"echo on GET, the milder * on OPTIONS", serve(testsrv.FromOtherSite(testsrv.AllowOrigin(foreignOrigin), testsrv.Weak)), "http-origin", get, "200, with " + echo},
+		{"WebSocket from another site", serve(testsrv.WS("/ws", anyone, nil)), "ws-origin", "GET /ws as a WebSocket, with Origin: https://localdoor-probe.invalid", "101, the WebSocket opened"},
+		{"WebSocket after rebinding", serve(testsrv.WS("/ws", anyone, nil)), "ws-rebind", "GET /ws as a WebSocket, with Host: localdoor-probe.invalid:PORT and Origin: http://localdoor-probe.invalid:PORT", "101, the WebSocket opened"},
+		{"WebSocket after rebinding, HTTPS", serveTLS(testsrv.WS("/", anyone, nil)), "ws-rebind", "GET / as a WebSocket, with Host: localdoor-probe.invalid:PORT and Origin: https://localdoor-probe.invalid:PORT", "101, the WebSocket opened"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := tt.server(t)
+			sent := strings.ReplaceAll(tt.sent, "PORT", fmt.Sprint(s.Listener.Port))
+			for _, res := range run(t, s.Listener)[0].Results {
+				if res.ID == tt.id && (res.Sent != sent || res.Got != tt.got) {
+					t.Errorf("got\n%s\n%s\nwant\n%s\n%s", res.Sent, res.Got, sent, tt.got)
 				}
 			}
 		})

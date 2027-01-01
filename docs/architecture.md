@@ -32,7 +32,10 @@ Three internal packages are enough. Don't split further in v0.1.0.
 type Listener struct { Addr netip.Addr; Port uint16; Process string; PID int }
 
 // probe
-type Result struct { ID, Outcome, Detail, Fix string } // Outcome: pass, gap, unclear, none-found
+type Result struct {
+	ID, Outcome, Detail, Fix string // Outcome: pass, gap, unclear, none-found
+	Sent, Got                string // for gaps, except exposure: the request (shortened) and the reply that showed it. Not in the report or JSON
+}
 type Report struct {
 	Listener listen.Listener
 	Scheme   string   // "" if not HTTP
