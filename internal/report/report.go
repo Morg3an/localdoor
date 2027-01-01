@@ -81,8 +81,12 @@ func Text(w io.Writer, reports []probe.Report, color bool) error {
 		line(r.Listener.Port, process(r), r.Listener.Addr.String(), text)
 		for _, res := range r.Results {
 			detail(res.ID, res.Outcome+": "+res.Detail)
-			if res.Fix != "" {
-				detail("fix", res.Fix)
+			for _, c := range checks {
+				if res.Outcome == probe.Gap && c.id == res.ID {
+					detail("meaning", c.meaning)
+					detail("your app", res.Fix)
+					detail("not yours", c.notYours)
+				}
 			}
 		}
 		if r.Reason != "" {
@@ -106,7 +110,11 @@ func Text(w io.Writer, reports []probe.Report, color bool) error {
 	if len(parts) > 0 {
 		summary += ": " + strings.Join(parts, ", ")
 	}
-	b.WriteString("\n" + summary + ".\n" +
+	summary += ".\n"
+	if ExitCode(reports) == 1 {
+		summary += "More about a check: localdoor explain <check>\n"
+	}
+	b.WriteString("\n" + summary +
 		`"No gap found" is not proof of safety: localdoor tests / and common WebSocket paths only.` + "\n")
 	_, err := io.WriteString(w, b.String())
 	return err

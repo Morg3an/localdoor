@@ -122,6 +122,14 @@ func TestNoListeners(t *testing.T) {
 	}
 }
 
+func TestPointsToExplainOnlyWithAGap(t *testing.T) {
+	for _, r := range sample() {
+		if got, want := strings.Contains(text(t, []probe.Report{r}, false), "localdoor explain"), ExitCode([]probe.Report{r}) == 1; got != want {
+			t.Errorf("port %d: got %v, want %v", r.Listener.Port, got, want)
+		}
+	}
+}
+
 func TestVerdictsAndExitCodes(t *testing.T) {
 	result := func(id, outcome string) probe.Result { return probe.Result{ID: id, Outcome: outcome} }
 	local, open := result("exposure", probe.Pass), result("exposure", probe.Gap)

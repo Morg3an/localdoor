@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/netip"
 	"reflect"
@@ -110,18 +111,26 @@ func TestExplainCoversEveryCheckWithTheFixFromTheScan(t *testing.T) {
 	}).Listener
 	l.Addr = netip.IPv4Unspecified() // only the label: the server still listens on 127.0.0.1
 	var ran, known []string
-	for _, res := range probe.Run(context.Background(), []listen.Listener{l}, "test")[0].Results {
+	reports := probe.Run(context.Background(), []listen.Listener{l}, "test")
+	printed := text(t, reports, false)
+	for _, res := range reports[0].Results {
 		ran = append(ran, res.ID)
 		var b bytes.Buffer
 		if err := Explain(&b, res.ID); err != nil {
 			t.Error(err)
 		}
-		if res.Outcome != probe.Gap || !strings.Contains(b.String(), "\nfix   "+res.Fix+"\n") {
+		if res.Outcome != probe.Gap || !strings.Contains(b.String(), "\nfix        "+res.Fix+"\n") {
 			t.Errorf("%s: %s, want a gap with the fix %q in\n%s", res.ID, res.Outcome, res.Fix, b.String())
 		}
 	}
 	for _, c := range checks {
 		known = append(known, c.id)
+		if want := fmt.Sprintf("       meaning      %s\n       your app     %s\n       not yours    %s\n", c.meaning, c.fix, c.notYours); c.meaning == "" || c.notYours == "" || !strings.Contains(printed, want) {
+			t.Errorf("%s: want\n%s\nin\n%s", c.id, want, printed)
+		}
+		if !strings.Contains(c.meaning, " could ") && !strings.Contains(c.meaning, " may ") {
+			t.Errorf("%s: the meaning must say could or may: %s", c.id, c.meaning)
+		}
 	}
 	if !slices.Equal(ran, known) {
 		t.Errorf("a scan runs %v, but explain knows %v", ran, known)

@@ -1,9 +1,13 @@
 PORT   PROCESS      ADDRESS    VERDICT
 8000   python3      0.0.0.0    Open to your network
        exposure     gap: listens on 0.0.0.0, reachable from your network unless a firewall blocks it
-       fix          bind to 127.0.0.1
+       meaning      other devices on your network may be able to open this app
+       your app     bind to 127.0.0.1
+       not yours    set "host", "bind" or "listen address" to 127.0.0.1, or make sure it asks for a login
        host         gap: answered a request for another site's name
-       fix          reject unknown Host headers
+       meaning      a website could trick your browser into treating this app as its own, and read its replies
+       your app     reject unknown Host headers
+       not yours    look for a setting called "allowed hosts" or "trusted hosts", or ask its makers
        http-origin  pass: other sites can't read replies
        ws-origin    none-found: no WebSocket found on 5 common paths
        ws-rebind    none-found: no WebSocket found on 5 common paths
@@ -16,9 +20,13 @@ PORT   PROCESS      ADDRESS    VERDICT
        host         unclear: can't be judged: / already answers with an error or a login
        http-origin  pass: other sites can't read replies
        ws-origin    gap: accepted a WebSocket from another site at /
-       fix          check Origin against an allowlist, or put an authenticating proxy in front
+       meaning      another website could open a live connection to this app and exchange messages with it
+       your app     check Origin against an allowlist, or put an authenticating proxy in front
+       not yours    look for a setting called "allowed origins", or ask its makers
        ws-rebind    gap: accepted a WebSocket under another site's name at /
-       fix          reject unknown Host headers, and check Origin against an allowlist
+       meaning      a website could point its own name at your computer, and then exchange messages with this app
+       your app     reject unknown Host headers, and check Origin against an allowlist
+       not yours    look for settings called "allowed hosts" and "allowed origins", or ask its makers
 5173   node         ::1        No gap found
        exposure     pass: loopback only
        host         pass: refused a request for another site's name
@@ -27,4 +35,5 @@ PORT   PROCESS      ADDRESS    VERDICT
        ws-rebind    none-found: no WebSocket found on 5 common paths
 
 4 services: 1 open to your network, 1 not checked, 1 behind the browser prompt only, 1 with no gap found.
+More about a check: localdoor explain <check>
 "No gap found" is not proof of safety: localdoor tests / and common WebSocket paths only.

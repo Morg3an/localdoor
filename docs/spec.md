@@ -1,6 +1,6 @@
 # localdoor: Specification (v0.1.0)
 
-Status: agreed 2026-12-22 (decisions D1 to D14) and 2026-12-29 (D15 and D16). This file is the contract. Code, tests and README follow it, not the other way round.
+Status: agreed 2026-12-22 (decisions D1 to D14), 2026-12-29 (D15 and D16) and 2027-01-01 (D17). This file is the contract. Code, tests and README follow it, not the other way round.
 
 ## 1. What it does
 Lists TCP listeners on this Linux machine, probes the ones that speak HTTP, and prints one verdict per listener with the reason and a fix.
@@ -149,9 +149,13 @@ Sorted by verdict in the order above, then by port and address.
 PORT   PROCESS      ADDRESS    VERDICT
 8000   python3      0.0.0.0    Open to your network
        exposure     gap: listens on 0.0.0.0, reachable from your network unless a firewall blocks it
-       fix          bind to 127.0.0.1
+       meaning      other devices on your network may be able to open this app
+       your app     bind to 127.0.0.1
+       not yours    set "host", "bind" or "listen address" to 127.0.0.1, or make sure it asks for a login
        host         gap: answered a request for another site's name
-       fix          reject unknown Host headers
+       meaning      a website could trick your browser into treating this app as its own, and read its replies
+       your app     reject unknown Host headers
+       not yours    look for a setting called "allowed hosts" or "trusted hosts", or ask its makers
        http-origin  pass: other sites can't read replies
        ws-origin    none-found: no WebSocket found on 5 common paths
        ws-rebind    none-found: no WebSocket found on 5 common paths
@@ -164,9 +168,13 @@ PORT   PROCESS      ADDRESS    VERDICT
        host         unclear: can't be judged: / already answers with an error or a login
        http-origin  pass: other sites can't read replies
        ws-origin    gap: accepted a WebSocket from another site at /
-       fix          check Origin against an allowlist, or put an authenticating proxy in front
+       meaning      another website could open a live connection to this app and exchange messages with it
+       your app     check Origin against an allowlist, or put an authenticating proxy in front
+       not yours    look for a setting called "allowed origins", or ask its makers
        ws-rebind    gap: accepted a WebSocket under another site's name at /
-       fix          reject unknown Host headers, and check Origin against an allowlist
+       meaning      a website could point its own name at your computer, and then exchange messages with this app
+       your app     reject unknown Host headers, and check Origin against an allowlist
+       not yours    look for settings called "allowed hosts" and "allowed origins", or ask its makers
 5173   node         ::1        No gap found
        exposure     pass: loopback only
        host         pass: refused a request for another site's name
@@ -175,9 +183,12 @@ PORT   PROCESS      ADDRESS    VERDICT
        ws-rebind    none-found: no WebSocket found on 5 common paths
 
 4 services: 1 open to your network, 1 not checked, 1 behind the browser prompt only, 1 with no gap found.
+More about a check: localdoor explain <check>
 "No gap found" is not proof of safety: localdoor tests / and common WebSocket paths only.
 ```
-- Every check that ran is listed with its result, passed ones too. Each gap is followed by its own fix.
+- Every check that ran is listed with its result, passed ones too. Each gap is followed by what it means in plain words, and by a fix for people who wrote the app (`your app`) and one for people who only run it (`not yours`).
+- `meaning` says "could" or "may", never "will": the scan shows an open way in, not an attack.
+- The line about `localdoor explain` is only printed if there is a gap.
 - If no web checks ran, `not checked` gives the reason, also for a listener that is open to the network.
 - The summary leaves out verdicts that didn't occur. With no listeners at all it is `0 services.`
 - The last line is always printed in text mode.
@@ -240,14 +251,16 @@ ws-rebind    can another site open a WebSocket to it with DNS rebinding?
 ```
 
 ### `explain`
-One block per check. `fix` is the same text as in the report.
+One block per check. `fix` is the same text as `your app` in the report and `fix` in the JSON. `meaning` and `not yours` are the same as in the report.
 ```
 ws-rebind: can another site open a WebSocket to it with DNS rebinding?
 
-test  asks for a WebSocket on 5 common paths, with another site's name as both Host and Origin
-gap   a site that points its own name at your machine can talk to the service through a WebSocket. Comparing Origin with Host doesn't stop this, because they match
-fix   reject unknown Host headers, and check Origin against an allowlist
-pass  the WebSocket that was found refused another site's name. Other paths weren't tested
+test       asks for a WebSocket on 5 common paths, with another site's name as both Host and Origin
+gap        a site that points its own name at your machine can talk to the service through a WebSocket. Comparing Origin with Host doesn't stop this, because they match
+meaning    a website could point its own name at your computer, and then exchange messages with this app
+fix        reject unknown Host headers, and check Origin against an allowlist
+not yours  look for settings called "allowed hosts" and "allowed origins", or ask its makers
+pass       the WebSocket that was found refused another site's name. Other paths weren't tested
 ```
 
 ## 7. Limits

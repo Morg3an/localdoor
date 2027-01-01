@@ -11,40 +11,50 @@ import (
 )
 
 // checks explains each check of a scan, in the order they run. A test compares ids and fixes with a real scan.
-var checks = [...]struct{ id, question, test, gap, fix, pass string }{
+var checks = [...]struct{ id, question, test, gap, meaning, fix, notYours, pass string }{
 	{
 		"exposure", "can other machines reach it?",
 		"sends nothing, only looks at the address the service listens on",
 		"other machines on your network can reach the service unless a firewall blocks it",
+		"other devices on your network may be able to open this app",
 		"bind to 127.0.0.1",
+		`set "host", "bind" or "listen address" to 127.0.0.1, or make sure it asks for a login`,
 		"it listens on this machine only. Another program could still forward the port",
 	},
 	{
 		"host", "does it answer to another site's name?",
 		"asks for / with another site's name as Host, as a browser does after DNS rebinding",
 		"a site that points its own name at your machine can read replies, because the browser takes the service for that site. A service that gives everyone the same error page gets a gap too",
+		"a website could trick your browser into treating this app as its own, and read its replies",
 		"reject unknown Host headers",
+		`look for a setting called "allowed hosts" or "trusted hosts", or ask its makers`,
 		"it refused the name at /. Other paths weren't tested",
 	},
 	{
 		"http-origin", "can another site read its replies?",
 		"asks for / with GET and OPTIONS as if from another site, and looks at Access-Control-Allow-Origin",
 		"another site's page can read replies, at least those that need no login. The report says if that includes the user's credentials",
+		"another website could read this app's replies, at least those that need no login",
 		"allow only known origins in Access-Control-Allow-Origin",
+		`look for a setting called "allowed origins" or "CORS", or ask its makers`,
 		"other sites can't read replies at /, but their requests may still be processed",
 	},
 	{
 		"ws-origin", "can another site open a WebSocket to it?",
 		"asks for a WebSocket on 5 common paths, with another site as Origin",
 		"another site's page can talk to the service through a WebSocket",
+		"another website could open a live connection to this app and exchange messages with it",
 		"check Origin against an allowlist, or put an authenticating proxy in front",
+		`look for a setting called "allowed origins", or ask its makers`,
 		"the WebSocket that was found refused another site. Other paths weren't tested",
 	},
 	{
 		"ws-rebind", "can another site open a WebSocket to it with DNS rebinding?",
 		"asks for a WebSocket on 5 common paths, with another site's name as both Host and Origin",
 		"a site that points its own name at your machine can talk to the service through a WebSocket. Comparing Origin with Host doesn't stop this, because they match",
+		"a website could point its own name at your computer, and then exchange messages with this app",
 		"reject unknown Host headers, and check Origin against an allowlist",
+		`look for settings called "allowed hosts" and "allowed origins", or ask its makers`,
 		"the WebSocket that was found refused another site's name. Other paths weren't tested",
 	},
 }
@@ -62,7 +72,8 @@ func Checks(w io.Writer) error {
 func Explain(w io.Writer, id string) error {
 	for _, c := range checks {
 		if c.id == id {
-			_, err := fmt.Fprintf(w, "%s: %s\n\ntest  %s\ngap   %s\nfix   %s\npass  %s\n", c.id, c.question, c.test, c.gap, c.fix, c.pass)
+			_, err := fmt.Fprintf(w, "%s: %s\n\ntest       %s\ngap        %s\nmeaning    %s\nfix        %s\nnot yours  %s\npass       %s\n",
+				c.id, c.question, c.test, c.gap, c.meaning, c.fix, c.notYours, c.pass)
 			return err
 		}
 	}
