@@ -95,6 +95,13 @@ func unstarted(t testing.TB, h http.HandlerFunc) (*Server, *httptest.Server) {
 		h(w, r)
 	}))
 	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
+	srv.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			s.mu.Lock()
+			s.conns++
+			s.mu.Unlock()
+		}
+	}
 	t.Cleanup(srv.Close)
 	s.Listener = listener(srv.Listener)
 	return s, srv

@@ -22,19 +22,20 @@ import (
 var release string
 
 func main() {
-	os.Exit(run(os.Args[1:], listen.All, os.Stdout, os.Stderr))
+	os.Exit(run(os.Args[1:], listen.All, os.Stdin, os.Stdout, os.Stderr))
 }
 
 const usage = `usage: localdoor [flags] [port ...]        check the listeners
+       localdoor guide [port ...]          check them, then walk through the results
        localdoor list [-json] [port ...]   list them, send nothing
        localdoor checks                    list the checks
        localdoor explain <check>           what a check tests and how to fix a gap
        localdoor version                   print the version`
 
 // run returns the exit code from docs/spec.md §2. Tests pass their own list, so they never reach real services.
-func run(args []string, list func() ([]listen.Listener, error), stdout, stderr io.Writer) int {
+func run(args []string, list func() ([]listen.Listener, error), stdin *os.File, stdout, stderr io.Writer) int {
 	command := "" // a scan
-	if len(args) > 0 && slices.Contains([]string{"list", "checks", "explain", "version"}, args[0]) {
+	if len(args) > 0 && slices.Contains([]string{"guide", "list", "checks", "explain", "version"}, args[0]) {
 		command, args = args[0], args[1:]
 	}
 	flags := flag.NewFlagSet("localdoor", flag.ContinueOnError)
@@ -66,6 +67,8 @@ func run(args []string, list func() ([]listen.Listener, error), stdout, stderr i
 		err = report.Checks(stdout)
 	case command == "explain" && words == 1:
 		err = report.Explain(stdout, flags.Arg(0))
+	case command == "guide":
+		err = guide(flags.Args(), list, stdin, stdout, stderr)
 	case command == "" && !showVersion, command == "list":
 		var found []listen.Listener
 		if found, err = find(flags.Args(), list); err != nil {

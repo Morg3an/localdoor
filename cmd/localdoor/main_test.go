@@ -47,6 +47,9 @@ func TestRunExitCodesAndStreams(t *testing.T) {
 		{"help after a command", []string{"list", "-h"}, 0, "", "-json"},
 		{"unknown command", []string{"lsit"}, 2, "", "\"lsit\" is not a port from 1 to 65535, see localdoor -h"},
 		{"command after a flag", []string{"-json", "list"}, 2, "", "not a port"},
+		{"help lists the guide", []string{"-h"}, 0, "", "localdoor guide [port ...]"},
+		{"guide needs a terminal", []string{"guide"}, 2, "", "localdoor: the guide needs a terminal, use localdoor for the report\n"},
+		{"guide has no JSON", []string{"guide", "-json"}, 2, "", "-json"},
 		{"list refuses a host", []string{"list", "localhost"}, 2, "", "not a port"},
 		{"list has no version flag", []string{"list", "-version"}, 2, "", "-version"},
 		{"checks takes no argument", []string{"checks", "host"}, 2, "", "usage:"},
@@ -63,7 +66,7 @@ func TestRunExitCodesAndStreams(t *testing.T) {
 				t.Error("looked for listeners")
 				return nil, nil
 			}
-			if code := run(tt.args, list, &stdout, &stderr); code != tt.code {
+			if code := run(tt.args, list, nil, &stdout, &stderr); code != tt.code {
 				t.Errorf("exit code %d, want %d", code, tt.code)
 			}
 			if stdout.String() != tt.stdout {
@@ -132,11 +135,11 @@ func TestRunPassesOnFlagsAndPorts(t *testing.T) {
 	list := func() ([]listen.Listener, error) { return []listen.Listener{served}, nil }
 
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"-json", port}, list, &stdout, &stderr); code != 1 || !json.Valid(stdout.Bytes()) || stderr.Len() != 0 {
+	if code := run([]string{"-json", port}, list, nil, &stdout, &stderr); code != 1 || !json.Valid(stdout.Bytes()) || stderr.Len() != 0 {
 		t.Errorf("exit code %d, stderr %q, want 1 and JSON, got\n%s", code, stderr.String(), stdout.String())
 	}
 	stdout.Reset()
-	if code := run([]string{port, missing}, list, &stdout, &stderr); code != 2 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "nothing listens on port "+missing) {
+	if code := run([]string{port, missing}, list, nil, &stdout, &stderr); code != 2 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "nothing listens on port "+missing) {
 		t.Errorf("missing port: exit code %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
 	}
 }
@@ -144,7 +147,7 @@ func TestRunPassesOnFlagsAndPorts(t *testing.T) {
 func TestRunFailsWithoutAListenerTable(t *testing.T) {
 	list := func() ([]listen.Listener, error) { return nil, errors.New("no table") }
 	var stdout, stderr bytes.Buffer
-	if code := run(nil, list, &stdout, &stderr); code != 2 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "no table") {
+	if code := run(nil, list, nil, &stdout, &stderr); code != 2 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "no table") {
 		t.Errorf("exit code %d, stdout %q, stderr %q, want 2 and the reason", code, stdout.String(), stderr.String())
 	}
 }
@@ -165,12 +168,12 @@ func TestListOpensNoConnection(t *testing.T) {
 		{[]string{"list", "-json", port}, `"port": ` + port},
 	} {
 		var stdout, stderr bytes.Buffer
-		if code := run(tt.args, list, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), tt.want) || stderr.Len() != 0 {
+		if code := run(tt.args, list, nil, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), tt.want) || stderr.Len() != 0 {
 			t.Errorf("%v: exit code %d, stderr %q, want 0 and %q in\n%s", tt.args, code, stderr.String(), tt.want, stdout.String())
 		}
 	}
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"list", "1"}, list, &stdout, &stderr); code != 2 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "nothing listens on port 1,") {
+	if code := run([]string{"list", "1"}, list, nil, &stdout, &stderr); code != 2 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "nothing listens on port 1,") {
 		t.Errorf("missing port: exit code %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
 	}
 
@@ -193,13 +196,13 @@ func TestChecksAndExplainPrintWithoutListeners(t *testing.T) {
 	}
 	for want, args := range map[string][]string{"ws-rebind ": {"checks"}, "ws-rebind: ": {"explain", "ws-rebind"}} {
 		var stdout, stderr bytes.Buffer
-		if code := run(args, list, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), want) || stderr.Len() != 0 {
+		if code := run(args, list, nil, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), want) || stderr.Len() != 0 {
 			t.Errorf("%v: exit code %d, stdout %q, stderr %q", args, code, stdout.String(), stderr.String())
 		}
 	}
 	for _, args := range [][]string{{"checks"}, {"explain", "host"}, {"version"}, {"-version"}} {
 		var stderr bytes.Buffer
-		if code := run(args, list, broken{}, &stderr); code != 2 || !strings.Contains(stderr.String(), "disk full") {
+		if code := run(args, list, nil, broken{}, &stderr); code != 2 || !strings.Contains(stderr.String(), "disk full") {
 			t.Errorf("%v: exit code %d and %q, want 2 and the reason", args, code, stderr.String())
 		}
 	}
