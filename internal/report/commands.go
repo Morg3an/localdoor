@@ -10,8 +10,11 @@ import (
 	"github.com/Morg3an/localdoor/internal/listen"
 )
 
+// check is what people read about a check. story and notTested are only in the guide.
+type check struct{ id, question, test, gap, meaning, fix, notYours, pass, story, notTested string }
+
 // checks explains each check of a scan, in the order they run. A test compares ids and fixes with a real scan.
-var checks = [...]struct{ id, question, test, gap, meaning, fix, notYours, pass string }{
+var checks = [...]check{
 	{
 		"exposure", "can other machines reach it?",
 		"sends nothing, only looks at the address the service listens on",
@@ -20,6 +23,8 @@ var checks = [...]struct{ id, question, test, gap, meaning, fix, notYours, pass 
 		"bind to 127.0.0.1",
 		`set "host", "bind" or "listen address" to 127.0.0.1, or make sure it asks for a login`,
 		"it listens on this machine only. Another program could still forward the port",
+		"You use your laptop on the Wi-Fi in a cafe. Someone on the same Wi-Fi tries this port. If no firewall blocks them, the app could answer.",
+		"your firewall, and whether another device gets through",
 	},
 	{
 		"host", "does it answer to another site's name?",
@@ -29,6 +34,8 @@ var checks = [...]struct{ id, question, test, gap, meaning, fix, notYours, pass 
 		"reject unknown Host headers",
 		`look for a setting called "allowed hosts" or "trusted hosts", and allow only names you know, never *`,
 		"it refused the name at /. Other paths weren't tested",
+		`You visit a bad website and allow the prompt, or the site gets past it. The site points its own name at your computer ("DNS rebinding"). Your browser now takes the app for part of that site, so the site could read its answers.`,
+		"other pages",
 	},
 	{
 		"http-origin", "can another site read its replies?",
@@ -38,6 +45,8 @@ var checks = [...]struct{ id, question, test, gap, meaning, fix, notYours, pass 
 		"allow only known origins in Access-Control-Allow-Origin",
 		`look for a setting called "allowed origins" or "CORS", and allow only sites you know, never *`,
 		"other sites can't read replies at /, but their requests may still be processed",
+		"You visit a bad website and allow the prompt, or the site gets past it. The site asks your browser for a page of this app, and the app's answers say that other sites may read replies.",
+		"other pages",
 	},
 	{
 		"ws-origin", "can another site open a WebSocket to it?",
@@ -47,6 +56,8 @@ var checks = [...]struct{ id, question, test, gap, meaning, fix, notYours, pass 
 		"check Origin against an allowlist, or put an authenticating proxy in front",
 		`look for a setting called "allowed origins", and allow only sites you know, never *`,
 		"the WebSocket that was found refused another site. Other paths weren't tested",
+		"You visit a bad website and allow the prompt, or the site gets past it. The site opens a WebSocket (a live connection) to the app, and the app accepts it.",
+		"other paths, and what the app does with messages",
 	},
 	{
 		"ws-rebind", "can another site open a WebSocket to it with DNS rebinding?",
@@ -56,6 +67,8 @@ var checks = [...]struct{ id, question, test, gap, meaning, fix, notYours, pass 
 		"reject unknown Host headers, and check Origin against an allowlist",
 		`look for "allowed hosts" and "allowed origins", and allow only names you know, never *`,
 		"the WebSocket that was found refused another site's name. Other paths weren't tested",
+		"You visit a bad website and allow the prompt, or the site gets past it. The site points its own name at your computer and opens a WebSocket (a live connection). The app accepts it, even if it compares the two names, because they match.",
+		"other paths, and what the app does with messages",
 	},
 }
 
@@ -86,7 +99,7 @@ func List(w io.Writer, listeners []listen.Listener) error {
 	t := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
 	_, _ = fmt.Fprintln(t, "PORT\tPROCESS\tADDRESS")
 	for _, l := range listeners {
-		_, _ = fmt.Fprintf(t, "%d\t%s\t%s\n", l.Port, cmp.Or(clean(l.Process), "unknown"), l.Addr)
+		_, _ = fmt.Fprintf(t, "%d\t%s\t%s\n", l.Port, cmp.Or(process(l), "unknown"), l.Addr)
 	}
 	_ = t.Flush() // a strings.Builder never fails
 	count := fmt.Sprintf("%d listeners", len(listeners))

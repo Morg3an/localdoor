@@ -69,10 +69,18 @@ func TestListPrintsNoControlCharacters(t *testing.T) {
 	}
 }
 
-func TestJSONHasNoPIDForAProcessWithoutAPrintableName(t *testing.T) {
-	for _, name := range []string{"", "\x1b\n"} {
+func TestProcessWithABlankNameIsUnknown(t *testing.T) {
+	for _, name := range []string{"", "\x1b\n", "   ", " \x1b "} {
 		l := at("::1", 3000, name, 7)
-		var list bytes.Buffer
+		var plain, list bytes.Buffer
+		if err := List(&plain, []listen.Listener{l}); err != nil {
+			t.Fatal(err)
+		}
+		for _, got := range []string{plain.String(), text(t, []probe.Report{{Listener: l}}, false)} {
+			if !strings.Contains(got, "3000   unknown") && !strings.Contains(got, "3000  unknown") {
+				t.Errorf("name %q: want unknown, got\n%s", name, got)
+			}
+		}
 		if err := ListJSON(&list, []listen.Listener{l}, ""); err != nil {
 			t.Fatal(err)
 		}

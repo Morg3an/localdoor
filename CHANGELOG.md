@@ -1,8 +1,9 @@
 # Changelog
 
 ## Unreleased
-- The text report says in plain words what each gap means, and gives one fix for apps you wrote (`your app`) and one for apps you only run (`not yours`). These replace the `fix` line. The JSON report is unchanged, so scripts should use `-json`.
+- The text report says in plain words what each gap means, and gives one fix for apps you wrote (`your app`) and one for apps you only run (`not yours`). These replace the `fix` line. The JSON report keeps its `fix` field, so scripts should use `-json`.
 - `explain` also shows `meaning` and `not yours`, and keeps its `fix` line.
+- A process whose name is only spaces shows as `unknown`, and has no name or PID in the JSON.
 
 ## v0.1.0
 First release, for Linux on x86_64 and arm64.

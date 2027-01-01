@@ -58,10 +58,9 @@ func sorted(reports []probe.Report) []probe.Report {
 
 // Text writes the report for people.
 func Text(w io.Writer, reports []probe.Report, color bool) error {
-	process := func(r probe.Report) string { return cmp.Or(clean(r.Listener.Process), "unknown") }
 	wide, wideAddr := len("http-origin"), len("ADDRESS") // the check names share a column with the process
 	for _, r := range reports {
-		wide, wideAddr = max(wide, len([]rune(process(r)))), max(wideAddr, len(r.Listener.Addr.String()))
+		wide, wideAddr = max(wide, len([]rune(cmp.Or(process(r.Listener), "unknown")))), max(wideAddr, len(r.Listener.Addr.String()))
 	}
 	var b strings.Builder
 	line := func(port any, name, addr, verdict string) {
@@ -78,7 +77,7 @@ func Text(w io.Writer, reports []probe.Report, color bool) error {
 		if color && verdicts[v].color != "" {
 			text = verdicts[v].color + text + "\x1b[0m"
 		}
-		line(r.Listener.Port, process(r), r.Listener.Addr.String(), text)
+		line(r.Listener.Port, cmp.Or(process(r.Listener), "unknown"), r.Listener.Addr.String(), text)
 		for _, res := range r.Results {
 			detail(res.ID, res.Outcome+": "+res.Detail)
 			for _, c := range checks {
@@ -136,7 +135,7 @@ type jsonSocket struct {
 
 // socket leaves out the PID if the name has nothing to print: that process counts as unknown.
 func socket(l listen.Listener) jsonSocket {
-	s := jsonSocket{l.Addr.String(), l.Port, clean(l.Process), l.PID}
+	s := jsonSocket{l.Addr.String(), l.Port, process(l), l.PID}
 	if s.Process == "" {
 		s.PID = 0
 	}
@@ -181,6 +180,15 @@ func encode(w io.Writer, version string, listeners any) error {
 		Version   string `json:"version"`
 		Listeners any    `json:"listeners"`
 	}{1, version, listeners})
+}
+
+// process returns the cleaned process name, or "" if it would look blank.
+func process(l listen.Listener) string {
+	name := clean(l.Process)
+	if strings.TrimSpace(name) == "" {
+		return ""
+	}
+	return name
 }
 
 // clean drops control and other invisible characters, so text from a service or process can't drive the terminal.
