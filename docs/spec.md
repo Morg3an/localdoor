@@ -1,11 +1,11 @@
-# localdoor: Specification (v0.1.0)
+# localdoor: Specification (v0.2.0)
 
 Status: agreed 2026-12-22 (decisions D1 to D14), 2026-12-29 (D15 and D16) and 2027-01-01 (D17). This file is the contract. Code, tests and README follow it, not the other way round.
 
 ## 1. What it does
 Lists TCP listeners on this Linux machine, probes the ones that speak HTTP, and prints one verdict per listener with the reason and a fix.
 
-**Not in v0.1.0:** other machines, UDP, macOS or Windows, HTML reports, config files, watch mode, automatic fixes, exploit attempts, MCP-specific tests, looking inside containers' own network namespaces.
+**Not included:** other machines, UDP, macOS or Windows, HTML reports, config files, watch mode, automatic fixes, exploit attempts, MCP-specific tests, looking inside containers' own network namespaces.
 
 ## 2. Command line
 ```
@@ -14,14 +14,16 @@ localdoor [flags] [port ...]
   -version   print the version and exit
   -h         help
 
+localdoor guide [port ...]          scan once, then walk through the results
 localdoor list [-json] [port ...]   list the listeners, send nothing
 localdoor checks                    list the checks
 localdoor explain <check>           what a check tests, what a gap means and how to fix it
 localdoor version                   same as -version
 ```
 - A command is the first argument, and its flags come after it. Without a command, localdoor scans.
-- `list` treats ports as below. Its exit code 0 only means "listed": nothing was checked.
-- Only the scan and `list` read the listener table, and only the scan opens connections.
+- `list` and `guide` treat ports as below. Exit code 0 from either doesn't mean "no gap": `list` checks nothing, and `guide` gives 0 after `q` or Ctrl-C whatever it found.
+- Only the scan, `list` and `guide` read the listener table, and only the scan and `guide` open connections.
+- `guide` needs a terminal for input and output, and `TERM` must not be `dumb`. Otherwise it stops with exit code 2 before it reads the listener table: `the guide needs a terminal, use localdoor for the report`.
 - An unknown command or check, a flag the command doesn't have, or a missing or extra argument is a usage error.
 - No ports: check every listener. With ports: only those.
 - An argument that isn't a port from 1 to 65535 is a usage error, and so is anything that looks like a host or URL.
@@ -31,7 +33,7 @@ localdoor version                   same as -version
 |---|---|
 | 0 | scan finished, no gap found (some listeners may be "not checked", or there are none), or another command did its job |
 | 1 | scan finished, at least one listener is `open-to-network` or `browser-prompt-only` |
-| 2 | usage error, or the scan or command couldn't finish |
+| 2 | usage error, or the scan or command couldn't finish. For `guide` also a lost terminal or a stop signal |
 
 ## 3. Finding listeners
 - Read `/proc/net/tcp` and `/proc/net/tcp6`, state `0A`.
@@ -215,7 +217,89 @@ More about a check: localdoor explain <check>
   ]
 }
 ```
-`result` is one of `pass`, `gap`, `unclear`, `none-found`. Only gaps have a `fix`. Not HTTP: `"scheme": ""`. Unknown process, or one whose name has no printable character: `"process": "", "pid": 0`. Renaming or removing a field means a new `schema` number.
+`result` is one of `pass`, `gap`, `unclear`, `none-found`. Only gaps have a `fix`. Not HTTP: `"scheme": ""`. Unknown process, or one whose name has no printable character other than spaces: `"process": "", "pid": 0`. Renaming or removing a field means a new `schema` number.
+
+### `guide`
+One scan, the same as `localdoor`. Nothing is sent while the user reads. While it scans, stderr says `Checking the apps on this machine...`.
+
+The list, in the order of the report:
+```
+╭─ localdoor ──────────────────────────────── 4 apps ─╮
+│                                                     │
+│ > photo-app  8000  Open to your network             │
+│   notes-app  5432  Not checked                      │
+│   my-shop    3000  Only the browser's prompt        │
+│                    protects this                    │
+│   music-app  5000  No gap found                     │
+│                                                     │
+╰─ ↑↓ move ─ Enter open ─ ? help ─ q quit ────────────╯
+```
+One app, one page per gap:
+```
+╭─ my-shop ─────────────────────────────── port 3000 ─╮
+│                                                     │
+│ Gap 1 of 2, listens on 127.0.0.1                    │
+│                                                     │
+│ Another website could read this app's replies, at   │
+│ least those that need no login.                     │
+│                                                     │
+│ We found   any site can read replies that need no   │
+│            login                                    │
+│                                                     │
+│ How?       You visit a bad website and allow the    │
+│            prompt, or the site gets past it. The    │
+│            site asks your browser for a page of     │
+│            this app, and the app's answers say that │
+│            other sites may read replies.            │
+│                                                     │
+│ Your app   allow only known origins in              │
+│            Access-Control-Allow-Origin              │
+│ Not yours  look for a setting called "allowed       │
+│            origins" or "CORS", and allow only sites │
+│            you know, never *                        │
+│            No such setting? Ask its makers, and     │
+│            stop the app when you don't need it      │
+│                                                     │
+╰─ d details ─ n next ─ Esc back ─ ? help ─ q quit ───╯
+```
+`d` shows or hides this at the end of a gap page:
+```
+Sent, in short  GET / with Origin:
+                https://localdoor-probe.invalid
+Got             200, with
+                Access-Control-Allow-Origin: *
+Not tested      other pages
+```
+
+Keys:
+- ↑ and ↓ move in the list and scroll a page. Enter opens an app. `n` opens the next page of the same app. Esc goes back. `?` opens and closes help. `q` and Ctrl-C quit. Other keys do nothing.
+- The bottom line shows the keys that work on this page, except for scrolling: `↓ more` and `↑ more` appear when a page doesn't fit.
+
+Rules:
+- The meaning and both fixes are the same text as in the report. `We found` is the detail the report gives for this gap, so a gap that includes the user's credentials says so.
+- The last page of every app lists each check without a gap as in the report (`host  unclear: ...`), then the notes.
+- The last page starts with the address. Then "No gap found" says "We found no gap here. That doesn't prove the app is safe." It ends with "Not tested: its other pages, its login, bugs in the app itself, and whether it acts on requests that other websites send."
+- After the address, "Not checked" says "We couldn't check this app: `<reason>`. It may or may not have a gap." If no web checks ran on an app that is open to the network, its last page gives the reason too.
+- Help explains the keys, what a gap is and what "the prompt" is.
+- If no app has a gap, or there are no apps, the list also offers `e example`. It opens made-up apps, and every screen there says EXAMPLE in its title.
+- Everything from the scan, process names included, is cleaned of control characters as in the report.
+- Colour as in the report. The chosen row also has a `>`, so nothing depends on colour.
+- The smallest window is 55 columns by 12 lines. Below that, the guide only says `Make the window at least 55 by 12. q quits`.
+- Width is counted in characters. One that takes two columns, such as a Chinese letter, can push the end of its line out of place. The guide turns line wrapping off, so this never adds a line.
+- It uses the terminal's second screen, so earlier output is still there afterwards. The terminal is restored after `q`, Ctrl-C, SIGTERM, SIGHUP, an error and a crash.
+
+| Check | `How?` | `Not tested` |
+|---|---|---|
+| `exposure` | You use your laptop on the Wi-Fi in a cafe. Someone on the same Wi-Fi tries this port. If no firewall blocks them, the app could answer. | your firewall, and whether another device gets through |
+| `host` | You visit a bad website and allow the prompt, or the site gets past it. The site points its own name at your computer ("DNS rebinding"). Your browser now takes the app for part of that site, so the site could read its answers. | other pages |
+| `http-origin` | You visit a bad website and allow the prompt, or the site gets past it. The site asks your browser for a page of this app, and the app's answers say that other sites may read replies. | other pages |
+| `ws-origin` | You visit a bad website and allow the prompt, or the site gets past it. The site opens a WebSocket (a live connection) to the app, and the app accepts it. | other paths, and what the app does with messages |
+| `ws-rebind` | You visit a bad website and allow the prompt, or the site gets past it. The site points its own name at your computer and opens a WebSocket (a live connection). The app accepts it, even if it compares the two names, because they match. | other paths, and what the app does with messages |
+
+`exposure` sends nothing, so its details say `nothing, we only looked at the address` and have no `Got`. It has one more line, with the real port:
+```
+In Docker  publish the port with -p 127.0.0.1:8000:<container port>. Before Docker 28, your network could still reach it
+```
 
 ### `list`
 Sorted by port, then address.
@@ -273,7 +357,7 @@ pass       the WebSocket that was found refused another site's name. Other paths
 | HTTP requests per listener | at most 25. A refused connection or TLS handshake doesn't count |
 
 ## 8. Acceptance table
-Each row is a test. All must pass before v0.1.0.
+Each row is a test. All must pass before a release.
 
 | Test server | Verdict | Must show |
 |---|---|---|
@@ -314,5 +398,14 @@ Each row is a test. All must pass before v0.1.0.
 | `list` with a port that has no listener | an error, exit code 2, nothing on stdout |
 | `checks` | every check a scan runs, in the same order |
 | `explain` with each check | the same fix as the report |
+| `guide` without a terminal | an error, exit code 2, no listener table read and no connection |
+| `guide` with a host name, a wrong flag or a port that has no listener | an error, exit code 2 |
+| `guide`, then `q` or Ctrl-C | exit code 0, and the terminal settings are as before |
+| `guide`, then a stop signal or a crash | exit code 2, and the terminal settings are as before |
+| `guide` with every kind of gap | the meaning, the story and both fixes of each gap, all reachable with the keys |
+| `guide` with an unclear check | the check and its reason on the last page, never as a pass |
+| `guide` with escape codes in a process name | none of them on the screen |
+| `guide` at 55 by 12 | no line with more characters than the window has columns, and all text reachable by scrolling |
+| `guide` while the user reads | no new connection |
 | `version` | the same as `-version` |
 | unknown command or check, a host name, a wrong flag, a missing or extra argument | an error, exit code 2, and no listener table read |
