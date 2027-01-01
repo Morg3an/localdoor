@@ -2,7 +2,7 @@
 
 See which local services on your Linux machine a web page could reach if it got past the browser's local-network prompt.
 
-![localdoor checking three local test servers](https://raw.githubusercontent.com/Morg3an/localdoor/main/docs/demo.gif)
+![localdoor guide walking through the results of three local test servers](https://raw.githubusercontent.com/Morg3an/localdoor/main/docs/demo.gif)
 
 *Recorded against test servers made for this demo.*
 
@@ -13,7 +13,9 @@ This has gone wrong before: [CVE-2026-22812](https://github.com/anomalyco/openco
 ## What it does
 1. Reads the list of listening TCP ports from the Linux kernel.
 2. Sends a `GET /` to find the services that speak HTTP, then sends those a few more `GET`, `OPTIONS` and WebSocket upgrade requests.
-3. Prints one verdict per service, with the reason and a fix.
+3. Prints one verdict per service. Each gap comes with its meaning in plain words, a fix if you wrote the app and one if you only run it.
+
+`localdoor guide` scans once and shows the results one gap at a time, with a short story of how each could be used.
 
 It only contacts this machine: you can't give it a host name or an address. It sends no passwords, cookies or tokens, writes no files, sends no telemetry and needs no root. Without root, it shows services of other users as `unknown`.
 
@@ -25,7 +27,7 @@ Ten ports of well-known services that aren't HTTP, such as SSH and PostgreSQL, g
 You need Linux on x86_64 (`amd64`) or `arm64`. The arm64 build is cross-compiled; the tests run on x86_64 only.
 
 ```bash
-V=v0.1.0; F=localdoor-$V-linux-amd64.tar.gz   # or arm64
+V=v0.2.0; F=localdoor-$V-linux-amd64.tar.gz   # or arm64
 U=https://github.com/Morg3an/localdoor/releases/download/$V
 curl -fL -O "$U/$F" -O "$U/$F.sigstore.json" -O "$U/SHA256SUMS"
 ```
@@ -52,12 +54,13 @@ gh attestation verify "$F" --repo Morg3an/localdoor \
   --signer-workflow Morg3an/localdoor/.github/workflows/release.yml   # optional: build provenance, needs the GitHub CLI
 ```
 
-The release also has an SBOM, a list of what is inside the x86_64 binary (`localdoor-v0.1.0.spdx.json`). The build is reproducible: `make release VERSION=v0.1.0` on a clean checkout of the tag gives the same `SHA256SUMS`, if your `tar` and `gzip` write the same bytes as the release machine's.
+The release also has an SBOM, a list of what is inside the x86_64 binary (`localdoor-v0.2.0.spdx.json`). The build is reproducible: `make release VERSION=v0.2.0` on a clean checkout of the tag gives the same `SHA256SUMS`, if your `tar` and `gzip` write the same bytes as the release machine's.
 
 ## Use
 ```bash
 localdoor                    # check every listening service
 localdoor 3000 8080          # only these ports
+localdoor guide              # scan once, then walk through the results with the keyboard
 localdoor -json              # the same report for scripts
 localdoor list               # only list the services, send nothing
 localdoor checks             # the five checks
@@ -76,6 +79,8 @@ localdoor explain ws-rebind  # what a check tests, what a gap means and how to f
 | 0 | Finished, no gap found. Some services may be "not checked" |
 | 1 | At least one service has a gap: one of the first two verdicts |
 | 2 | Wrong usage, or it couldn't finish |
+
+`localdoor guide` needs a terminal window of at least 55 by 12, and gives 0 when you quit, whatever it found. In scripts, use `localdoor -json`.
 
 A report lists your process names and ports, so look through it before you share it.
 
