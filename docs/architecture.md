@@ -13,13 +13,15 @@
 ```
 `localdoor list` goes straight from `listen.All()` to `report.List()` or `ListJSON()`. `checks`, `explain` and `version` only print text.
 
+`localdoor guide` runs the same scan, then `report.Guide` turns keys into screens, without network or terminal code. `cmd/localdoor/terminal.go` is the only code that changes terminal settings, and its one `ioctl` function is the only use of `unsafe`.
+
 ## 2. Layout
 ```
-cmd/localdoor/          commands, flags, exit codes, wiring
+cmd/localdoor/          commands, flags, exit codes, wiring, terminal.go for the guide
 internal/listen/        /proc parsing, process names
 internal/probe/         client.go (the only code that dials), baseline, exposure, host, http-origin, ws
 internal/probe/testsrv/ deliberately weak and strict servers, imported by tests only
-internal/report/        verdict rules, text and JSON output, what each check means, control-character cleaning
+internal/report/        verdict rules, text and JSON output, the screens of the guide, what each check means, control-character cleaning
 docs/                   these documents
 tools/                  versions.env, release.sh, install-release-tools.sh
 .github/workflows/      ci.yml, release.yml (actions pinned by SHA, permissions: {} at top)
@@ -60,6 +62,7 @@ The one place that opens connections, so the one place to audit.
 - `probe`: every row of `spec.md` §8 against `testsrv`. Each strict server records the requests it got, so a test can assert that only `GET` and `OPTIONS` arrived.
 - `report`: every row of `spec.md` §8 again, from server to verdict, and golden files for text and JSON that must match `spec.md` §6.
 - Test WebSocket servers do the handshake by hand, because libraries add `Origin` checks that hide the bug we test for.
+- `guide`: the screens as plain text, and the command in a pretend terminal made by the kernel (`/dev/ptmx`). Its settings must be the same before and after.
 - Fuzz the `/proc` parser and the output cleaner for 30 s in CI.
 
 ## 6. Reused from soloist-hub

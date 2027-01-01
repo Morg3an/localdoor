@@ -54,7 +54,7 @@ repo  list  http  ws    report commands v0.1.0 words sent  guide v0.2.0
 - **Done when:** every gap on the test servers can show what led to it, without control characters
 
 ## S8: `localdoor guide` (2 to 3 evenings)
-- The screens in `guide.md`, with our own key handling
+- The screens in `spec.md` §6, with our own key handling
 - **Done when:** it works in a small window, and the terminal is normal again after `q`, Ctrl-C and a crash
 
 ## S9: Release v0.2.0 (1 evening)

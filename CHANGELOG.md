@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- New command `localdoor guide`: scans once, then walks through the results, one gap at a time. The text report points to it if there is a gap.
 - The text report says in plain words what each gap means, and gives one fix for apps you wrote (`your app`) and one for apps you only run (`not yours`). These replace the `fix` line. The JSON report keeps its `fix` field, so scripts should use `-json`.
 - `explain` also shows `meaning` and `not yours`, and keeps its `fix` line.
 - A process whose name is only spaces shows as `unknown`, and has no name or PID in the JSON.
