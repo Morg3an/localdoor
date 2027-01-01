@@ -27,7 +27,7 @@ var checks = [...]struct{ id, question, test, gap, meaning, fix, notYours, pass 
 		"a site that points its own name at your machine can read replies, because the browser takes the service for that site. A service that gives everyone the same error page gets a gap too",
 		"a website could trick your browser into treating this app as its own, and read its replies",
 		"reject unknown Host headers",
-		`look for a setting called "allowed hosts" or "trusted hosts", or ask its makers`,
+		`look for a setting called "allowed hosts" or "trusted hosts", and allow only names you know, never *`,
 		"it refused the name at /. Other paths weren't tested",
 	},
 	{
@@ -36,7 +36,7 @@ var checks = [...]struct{ id, question, test, gap, meaning, fix, notYours, pass 
 		"another site's page can read replies, at least those that need no login. The report says if that includes the user's credentials",
 		"another website could read this app's replies, at least those that need no login",
 		"allow only known origins in Access-Control-Allow-Origin",
-		`look for a setting called "allowed origins" or "CORS", or ask its makers`,
+		`look for a setting called "allowed origins" or "CORS", and allow only sites you know, never *`,
 		"other sites can't read replies at /, but their requests may still be processed",
 	},
 	{
@@ -45,7 +45,7 @@ var checks = [...]struct{ id, question, test, gap, meaning, fix, notYours, pass 
 		"another site's page can talk to the service through a WebSocket",
 		"another website could open a live connection to this app and exchange messages with it",
 		"check Origin against an allowlist, or put an authenticating proxy in front",
-		`look for a setting called "allowed origins", or ask its makers`,
+		`look for a setting called "allowed origins", and allow only sites you know, never *`,
 		"the WebSocket that was found refused another site. Other paths weren't tested",
 	},
 	{
@@ -54,7 +54,7 @@ var checks = [...]struct{ id, question, test, gap, meaning, fix, notYours, pass 
 		"a site that points its own name at your machine can talk to the service through a WebSocket. Comparing Origin with Host doesn't stop this, because they match",
 		"a website could point its own name at your computer, and then exchange messages with this app",
 		"reject unknown Host headers, and check Origin against an allowlist",
-		`look for settings called "allowed hosts" and "allowed origins", or ask its makers`,
+		`look for "allowed hosts" and "allowed origins", and allow only names you know, never *`,
 		"the WebSocket that was found refused another site's name. Other paths weren't tested",
 	},
 }

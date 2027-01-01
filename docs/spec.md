@@ -155,7 +155,7 @@ PORT   PROCESS      ADDRESS    VERDICT
        host         gap: answered a request for another site's name
        meaning      a website could trick your browser into treating this app as its own, and read its replies
        your app     reject unknown Host headers
-       not yours    look for a setting called "allowed hosts" or "trusted hosts", or ask its makers
+       not yours    look for a setting called "allowed hosts" or "trusted hosts", and allow only names you know, never *
        http-origin  pass: other sites can't read replies
        ws-origin    none-found: no WebSocket found on 5 common paths
        ws-rebind    none-found: no WebSocket found on 5 common paths
@@ -170,11 +170,11 @@ PORT   PROCESS      ADDRESS    VERDICT
        ws-origin    gap: accepted a WebSocket from another site at /
        meaning      another website could open a live connection to this app and exchange messages with it
        your app     check Origin against an allowlist, or put an authenticating proxy in front
-       not yours    look for a setting called "allowed origins", or ask its makers
+       not yours    look for a setting called "allowed origins", and allow only sites you know, never *
        ws-rebind    gap: accepted a WebSocket under another site's name at /
        meaning      a website could point its own name at your computer, and then exchange messages with this app
        your app     reject unknown Host headers, and check Origin against an allowlist
-       not yours    look for settings called "allowed hosts" and "allowed origins", or ask its makers
+       not yours    look for "allowed hosts" and "allowed origins", and allow only names you know, never *
 5173   node         ::1        No gap found
        exposure     pass: loopback only
        host         pass: refused a request for another site's name
@@ -259,7 +259,7 @@ test       asks for a WebSocket on 5 common paths, with another site's name as b
 gap        a site that points its own name at your machine can talk to the service through a WebSocket. Comparing Origin with Host doesn't stop this, because they match
 meaning    a website could point its own name at your computer, and then exchange messages with this app
 fix        reject unknown Host headers, and check Origin against an allowlist
-not yours  look for settings called "allowed hosts" and "allowed origins", or ask its makers
+not yours  look for "allowed hosts" and "allowed origins", and allow only names you know, never *
 pass       the WebSocket that was found refused another site's name. Other paths weren't tested
 ```
 

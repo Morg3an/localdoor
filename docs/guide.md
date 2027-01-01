@@ -38,7 +38,8 @@ Nothing here is built yet (slice S8, decision D17). The wording hasn't been test
 │ Your app    allow only known origins in             │
 │             Access-Control-Allow-Origin             │
 │ Not yours   look for a setting called "allowed      │
-│             origins" or "CORS", or ask its makers   │
+│             origins" or "CORS", and allow only      │
+│             sites you know, never *                 │
 │                                                     │
 ╰─ d details ── n next ── Esc back ── q quit ─────────╯
 ```
