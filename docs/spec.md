@@ -186,11 +186,12 @@ PORT   PROCESS      ADDRESS    VERDICT
 
 4 services: 1 open to your network, 1 not checked, 1 behind the browser prompt only, 1 with no gap found.
 More about a check: localdoor explain <check>
+One gap at a time, with a new scan: localdoor guide
 "No gap found" is not proof of safety: localdoor tests / and common WebSocket paths only.
 ```
 - Every check that ran is listed with its result, passed ones too. Each gap is followed by what it means in plain words, and by a fix for people who wrote the app (`your app`) and one for people who only run it (`not yours`).
 - `meaning` says "could" or "may", never "will": the scan shows an open way in, not an attack.
-- The line about `localdoor explain` is only printed if there is a gap.
+- The lines about `localdoor explain` and `localdoor guide` are only printed if there is a gap.
 - If no web checks ran, `not checked` gives the reason, also for a listener that is open to the network.
 - The summary leaves out verdicts that didn't occur. With no listeners at all it is `0 services.`
 - The last line is always printed in text mode.

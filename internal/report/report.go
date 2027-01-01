@@ -111,7 +111,8 @@ func Text(w io.Writer, reports []probe.Report, color bool) error {
 	}
 	summary += ".\n"
 	if ExitCode(reports) == 1 {
-		summary += "More about a check: localdoor explain <check>\n"
+		summary += "More about a check: localdoor explain <check>\n" +
+			"One gap at a time, with a new scan: localdoor guide\n"
 	}
 	b.WriteString("\n" + summary +
 		`"No gap found" is not proof of safety: localdoor tests / and common WebSocket paths only.` + "\n")

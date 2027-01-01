@@ -36,4 +36,5 @@ PORT   PROCESS      ADDRESS    VERDICT
 
 4 services: 1 open to your network, 1 not checked, 1 behind the browser prompt only, 1 with no gap found.
 More about a check: localdoor explain <check>
+One gap at a time, with a new scan: localdoor guide
 "No gap found" is not proof of safety: localdoor tests / and common WebSocket paths only.
