@@ -1,6 +1,6 @@
 # localdoor: Research
 
-§1 and §2 checked on **2026-12-29**, the rest on 2026-12-22. Browser and CVE facts go stale, so re-check §1 and §2 before each release and update the date.
+§1 and §2 checked on **2027-01-01**, the rest on 2026-12-22. Browser and CVE facts go stale, so re-check §1 and §2 before each release and update the date.
 Labels: **[source]** read in the linked page · **[tested]** we ran it · **[inferred]** our conclusion.
 
 ## 1. What browsers already do
@@ -30,7 +30,7 @@ The feature is called Local Network Access (LNA): a public page needs the user's
 | Case | What happened | Would localdoor flag it? |
 |---|---|---|
 | [CVE-2026-22812](https://github.com/anomalyco/opencode/security/advisories/GHSA-vxw4-wv6m-9hhh), OpenCode before 1.0.216 | Local HTTP server, no login, `Access-Control-Allow-Origin: *`, command execution | **Yes**, `http-origin`. This is our main test case |
-| [CVE-2026-44211](https://advisories.gitlab.com/npm/cline/CVE-2026-44211/), Cline kanban | Local WebSocket with no `Origin` check. Versions up to 2.13.0 are affected, and the advisory lists no fixed one | **Yes if** the socket is on a probed path. The advisory names `/api/runtime/ws`, so it is in our path list |
+| [CVE-2026-44211](https://github.com/cline/cline/security/advisories/GHSA-5c57-rqjx-35g2), Cline kanban | Local WebSocket with no `Origin` check. The advisory was tested on 2.13.0 and lists no fixed version | **Yes if** the socket is on a probed path. The advisory names `/api/runtime/ws`, so it is in our path list |
 | [GHSA-6rrh-crf8-pfvx](https://github.com/anomalyco/opencode/security/advisories/GHSA-6rrh-crf8-pfvx), OpenCode 2.0.0 to 2.2.5 | A planted file was served from OpenCode's own origin after a top-level navigation. Fixed in 2.2.6 | **No.** The attack is same-origin, so header checks can't see it. Don't use it as a motivating example |
 | Spotify Soloist | The [vendor docs](https://developer.spotify.com/documentation/soloist/reference/websocket-api) say the WebSocket has no authentication, TLS or `Origin` validation. It is off unless started with `--ws` | **Expected yes.** Not tested against the real binary yet (slice 3) |
 
