@@ -4,7 +4,7 @@ One entry per decision. Never delete one: mark it *replaced by Dn*. An agent mus
 
 **Status:** *accepted* = Morgan agreed · *proposed* = recommended, waiting for Morgan's yes
 
-Morgan accepted D1 to D14 on 2026-12-22 and D15 and D16 on 2026-12-29. New decisions start as *proposed*.
+Morgan accepted D1 to D14 on 2026-12-22 and D15 and D16 on 2026-12-29, and D17 on 2027-01-01. New decisions start as *proposed*.
 
 | ID | Decision | Why | Rejected | Status |
 |---|---|---|---|---|
@@ -24,6 +24,7 @@ Morgan accepted D1 to D14 on 2026-12-22 and D15 and D16 on 2026-12-29. New decis
 | D14 | No plugin of our own yet | One repo uses this setup. Package it when a second one needs it | A `localdoor` Claude Code plugin | accepted |
 | D15 | A listener with an unclear check can still be `no-gap-found`, but the report must list the unclear check | `spec.md` §8 already expects this for a login on every path. An unclear check is never shown as a pass | A separate "partly checked" verdict | accepted |
 | D16 | Four commands besides the scan: `list`, `checks`, `explain` and `version` | See what is listening without sending anything, and look up a finding without leaving the terminal. Still the `flag` package only (D5) | A `scan` command as well, a CLI framework, a TUI in v0.1.0 | accepted |
+| D17 | Explain each gap in plain words in the text report, then add `localdoor guide`, a terminal view of one scan: a list of apps, then one app at a time | The report is full of terms a first-time user doesn't know. Plain words in the report help everyone, and the guide shows less at once. Key handling is our own, so D5 stays. The wording hasn't been tested on users | A live monitor (repeats the requests), a port manager that kills programs, a TUI library, a web UI, opening the guide by default | accepted |
 
 ## Template
 `| Dn | Decision | Why, with evidence | What we rejected | proposed |`
