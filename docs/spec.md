@@ -42,6 +42,7 @@ localdoor version                   same as -version
 - The name is `/proc/<pid>/comm`. If that is `MainThread`, as with Node 24, use the file name of the program (`/proc/<pid>/exe`) when it can be read, cut to 15 bytes, the most `comm` can hold.
 - Dial `127.0.0.1` for `0.0.0.0`, `::1` for `::`, otherwise the bound address. If `::1` can't be reached, try `127.0.0.1`, unless `0.0.0.0` is listed separately on that port: that is another program.
 - Don't dial `127.0.0.1` or `::1` for a wildcard listener if that address is listed separately on that port: the other listener answers there. With no address left, no web checks are run and the reason is given (`another listener answers on the loopback address of this port`).
+- A link-local address (`fe80::…`) can't be dialled, because the kernel's table doesn't name its network interface. No web checks are run and the reason is `could not connect`.
 - Localdoor opens no listener itself.
 
 **Skipped ports** (exposure is still reported, no bytes are sent): 22 SSH, 25 SMTP, 53 DNS, 445 SMB, 3306 MySQL, 5432 PostgreSQL, 6379 Redis, 9100 raw printing, 11211 memcached, 27017 MongoDB.
@@ -287,7 +288,7 @@ Rules:
 - Colour as in the report. The chosen row also has a `>`, so nothing depends on colour.
 - The smallest window is 55 columns by 12 lines. Below that, the guide only says `Make the window at least 55 by 12. q quits`.
 - Width is counted in characters. One that takes two columns, such as a Chinese letter, can push the end of its line out of place. The guide turns line wrapping off, so this never adds a line.
-- It uses the terminal's second screen, so earlier output is still there afterwards. The terminal is restored after `q`, Ctrl-C, SIGTERM, SIGHUP, an error and a crash.
+- It uses the terminal's second screen, so earlier output is still there afterwards. The terminal is restored after `q`, Ctrl-C, SIGTERM, SIGHUP, SIGQUIT, an error and a crash.
 
 | Check | `How?` | `Not tested` |
 |---|---|---|
